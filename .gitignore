@@ -1,0 +1,41 @@
+# ---- secrets ----
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+
+# ---- python ----
+__pycache__/
+*.py[cod]
+.venv/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+*.egg-info/
+dist/
+build/
+
+# ---- node / frontend ----
+node_modules/
+web/dist/
+*.log
+npm-debug.log*
+pnpm-debug.log*
+
+# ---- data / runtime ----
+data/raw/
+data/index/
+*.sqlite3
+*.db
+pgdata/
+evals/runs/
+
+# ---- editor / os ----
+.vscode/*
+!.vscode/extensions.json
+.idea/
+.DS_Store
+Thumbs.db
