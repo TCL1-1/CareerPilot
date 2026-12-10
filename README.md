@@ -7,7 +7,7 @@
 命名寓意：像副驾驶（Copilot）一样，在求职的每个航段给出导航，但方向盘始终在你手里——Agent 不替你编造经历、不擅自执行高风险操作。
 
 > [!NOTE]
-> 项目处于 **阶段 0：需求与设计**。开发流程遵循 [docs/dev-plan.md](docs/dev-plan.md)，采用**评测驱动开发**。
+> 项目已完成 **阶段 1：MVP 核心循环**（基线与优化对比见 [stage-1.md](docs/eval-reports/stage-1.md)）。开发流程遵循 [docs/dev-plan.md](docs/dev-plan.md)，采用**评测驱动开发**。
 
 ## 核心能力（规划）
 
@@ -34,10 +34,33 @@
 
 ```text
 CareerPilot/
-├── docs/            # 开发计划、需求、架构、ADR（设计决策）、评测报告
-├── evals/           # 评测集、评测夹具（fixtures）、评测脚本
-├── scripts/         # 工具脚本
-└── (app/ web/ deploy/ tests/ 在后续阶段加入)
+├── app/             # FastAPI 后端、模型网关、工具注册中心、ReAct 编排、版本化 Prompt
+├── web/             # Vue3 + TypeScript + Vite + Pinia + Naive UI 前端
+├── evals/           # 评测集、评测夹具（fixtures）、评测指标、LLM-as-Judge 与运行器
+├── tests/           # 单元测试与 API 集成测试（Mock LLM，零外部依赖）
+├── scripts/         # 数据校验等工具脚本
+└── docs/            # 开发计划、需求、架构、ADR（设计决策）、评测报告
+```
+
+## 快速启动
+
+```bash
+# 1. 配置密钥（也可直接设为环境变量 DEEPSEEK_API_KEY）
+cp .env.example .env
+
+# 2. 启动后端（FastAPI，默认端口 8000）
+uv sync
+uv run uvicorn app.api.main:app --reload
+
+# 3. 启动前端（Vue3 + Vite，默认端口 5173，已配置 /api 代理）
+cd web && npm install && npm run dev
+```
+
+运行测试与评测：
+
+```bash
+uv run pytest -q
+uv run python -m evals.run_eval --split smoke --no-judge --label smoke
 ```
 
 ## 开发进度
@@ -45,8 +68,8 @@ CareerPilot/
 | 阶段 | 内容 | 状态 | Tag |
 |---|---|---|---|
 | 0 | 需求与设计、评测集 v0 | ✅ | `stage-0` |
-| 1 | MVP 核心循环 | ⏳ | |
-| 2 | RAG | | |
+| 1 | MVP 核心循环（网关 / 工具 / ReAct / SSE / Vue UI / 评测器） | ✅ | `stage-1` |
+| 2 | RAG（混合检索 + Rerank + pgvector） | ⏳ | |
 | 3 | 记忆与上下文 | | |
 | 4 | 评测与可观测性 | | |
 | 5 | 高级能力 | | |
