@@ -1,0 +1,7 @@
+html, body, #app { height: 100%; margin: 0; }
+body { font-family: -apple-system, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif; background: #0f1115; }
+.md p { margin: 0.4em 0; }
+.md pre { background: #1b1e24; padding: 10px; border-radius: 6px; overflow-x: auto; }
+.md code { font-family: "JetBrains Mono", Consolas, monospace; font-size: 0.9em; }
+.md table { border-collapse: collapse; }
+.md th, .md td { border: 1px solid #333; padding: 4px 8px; }
