@@ -3,9 +3,10 @@ import { nextTick, onMounted, ref, watch } from 'vue'
 import MarkdownIt from 'markdown-it'
 import {
   NConfigProvider, NLayout, NLayoutHeader, NLayoutContent, NInput, NButton, NSelect,
-  NSpin, NAlert, NModal, NCard, NSwitch, NSpace, darkTheme,
+  NSpin, NAlert, NModal, NCard, NSwitch, NSpace, NTag, NEmpty, darkTheme,
 } from 'naive-ui'
 import { useChatStore } from './store'
+import type { MemoryItem } from './types'
 import ToolSteps from './components/ToolSteps.vue'
 import OutputCard from './components/OutputCard.vue'
 
@@ -28,6 +29,26 @@ const importingJd = ref(false)
 const jdText = ref('')
 const jdCity = ref('')
 const jdType = ref<'全职' | '实习' | '兼职' | null>(null)
+
+// Long-term memory modal
+const showMemories = ref(false)
+const memories = ref<MemoryItem[]>([])
+const loadingMem = ref(false)
+
+async function openMemories() {
+  showMemories.value = true
+  loadingMem.value = true
+  try {
+    memories.value = await fetch('/api/memories').then((r) => r.json()).catch(() => [])
+  } finally {
+    loadingMem.value = false
+  }
+}
+
+async function removeMemory(id: number) {
+  await fetch(`/api/memories/${id}`, { method: 'DELETE' })
+  memories.value = memories.value.filter((m) => m.id !== id)
+}
 const jobTypeOpts = [
   { label: '自动识别', value: null as any },
   { label: '全职', value: '全职' },
@@ -130,6 +151,7 @@ async function onImportJd() {
         <n-select v-model:value="chat.resumeId" :options="resumes" size="small" style="width: 190px" placeholder="选择简历" />
         <n-button size="small" secondary @click="showUpload = true">上传简历</n-button>
         <n-button size="small" secondary @click="showImportJd = true">粘贴 JD 入库</n-button>
+        <n-button size="small" secondary @click="openMemories">记忆档案</n-button>
         <n-button size="small" quaternary @click="chat.reset()">新会话</n-button>
       </n-layout-header>
 
@@ -152,6 +174,7 @@ async function onImportJd() {
               <n-alert v-if="m.error" type="error" :bordered="false">{{ m.error }}</n-alert>
               <div v-if="m.meta" class="meta">
                 {{ m.meta.steps }} steps · {{ (m.meta.latency_ms / 1000).toFixed(1) }}s · {{ m.meta.tokens }} tokens
+                <span v-if="m.meta.saved_tokens"> · 压缩省 {{ m.meta.saved_tokens }} tokens</span>
               </div>
             </template>
           </div>
@@ -190,6 +213,25 @@ async function onImportJd() {
           </n-space>
         </n-card>
       </n-modal>
+
+      <n-modal v-model:show="showMemories">
+        <n-card style="width: 560px" title="长期记忆档案（跨会话生效）" :bordered="false">
+          <n-spin :show="loadingMem">
+            <n-empty v-if="!memories.length" description="暂无长期记忆，在对话中告诉我你的城市、薪资或技术栈偏好会自动记住" />
+            <div v-else class="mem-list">
+              <div v-for="m in memories" :key="m.id" class="mem-item">
+                <div class="mem-main">
+                  <n-tag size="tiny" :type="m.mem_type === 'preference' ? 'success' : m.mem_type === 'profile' ? 'info' : 'warning'">
+                    {{ m.key_topic || m.mem_type }}
+                  </n-tag>
+                  <span>{{ m.content }}</span>
+                </div>
+                <n-button size="tiny" quaternary type="error" @click="removeMemory(m.id)">删除</n-button>
+              </div>
+            </div>
+          </n-spin>
+        </n-card>
+      </n-modal>
     </n-layout>
   </n-config-provider>
 </template>
@@ -211,4 +253,7 @@ async function onImportJd() {
 .meta { font-size: 11px; opacity: 0.45; margin-top: 4px; font-family: Consolas, monospace; }
 .composer { display: flex; gap: 8px; padding: 12px 10%; border-top: 1px solid #262a31; }
 .opt-row { display: flex; justify-content: space-between; align-items: center; }
+.mem-list { display: flex; flex-direction: column; gap: 8px; max-height: 360px; overflow-y: auto; }
+.mem-item { display: flex; justify-content: space-between; align-items: center; gap: 8px; padding: 8px 10px; border-radius: 6px; background: #1a1e25; }
+.mem-main { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 </style>

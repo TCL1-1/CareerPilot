@@ -166,7 +166,7 @@ async def test_job_retriever_pre_filtering_and_tools(ctx):
 def test_api_upload_resume_and_import_job(monkeypatch):
     base = main.get_settings()
     monkeypatch.setattr(main, "get_settings", lambda: base.model_copy(
-        update={"database_url": "", "siliconflow_api_key": ""}))
+        update={"database_url": "", "redis_url": "", "siliconflow_api_key": ""}))
     client = TestClient(main.create_app())
 
     # Upload markdown resume with PII masking enabled

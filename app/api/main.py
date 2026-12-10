@@ -1,10 +1,11 @@
-"""FastAPI app: SSE chat, resume upload/parsing (US-12), job import & filtered search (US-13/14)."""
+"""FastAPI app: SSE chat, resume upload, job import, Redis sessions, context compression & long-term memory."""
 from __future__ import annotations
 
+import asyncio
 import json
 import logging
 import uuid
-from dataclasses import asdict, dataclass, field
+from dataclasses import asdict
 from typing import Any, Literal
 
 from fastapi import FastAPI, File, Form, HTTPException, UploadFile
@@ -12,8 +13,17 @@ from pydantic import BaseModel, Field
 from sse_starlette.sse import EventSourceResponse
 
 from app.agent import Agent, AgentConfig, RunStats
+from app.context import ContextBudget, ContextManager
 from app.core.config import get_settings
 from app.llm import LLMGateway
+from app.memory import (
+    InMemoryMemoryBackend,
+    InMemorySessionStore,
+    MemoryManager,
+    RedisSessionStore,
+    SessionData,
+    SessionStore,
+)
 from app.rag import (
     InMemoryChunkBackend,
     InMemoryJobBackend,
@@ -30,21 +40,16 @@ from app.rag import (
 )
 from app.rag.indexer import load_all_jobs, load_kb_documents
 from app.rag.retriever import IndexedChunk
-from app.store import Document, DocumentStore
+from app.store import ApplicationStore, Document, DocumentStore, ReminderStore
 from app.tools import ToolContext, default_registry
 
 log = logging.getLogger(__name__)
 
 
-@dataclass
-class Session:
-    ctx: ToolContext
-    history: list[dict[str, Any]] = field(default_factory=list)
-
-
 class ChatRequest(BaseModel):
     message: str = Field(min_length=1, max_length=8000)
     session_id: str | None = None
+    user_id: str = "default"
     resume_id: str | None = None
 
 
@@ -67,11 +72,11 @@ def _build_in_memory_kb(kb_dirs) -> InMemoryChunkBackend:
 
 def create_app() -> FastAPI:
     s = get_settings()
-    app = FastAPI(title="CareerPilot API", version="0.2.0")
+    app = FastAPI(title="CareerPilot API", version="0.3.0")
     docs = DocumentStore(s.data_dir)
     llm = LLMGateway(s)
 
-    # Optional Stage-2 backends: PostgreSQL + pgvector and SiliconFlow Embedding/Rerank
+    # PostgreSQL + pgvector
     pg = None
     if s.database_url:
         try:
@@ -81,6 +86,20 @@ def create_app() -> FastAPI:
             log.info("Connected to PostgreSQL + pgvector")
         except Exception as e:  # noqa: BLE001
             log.warning("PostgreSQL unavailable (%s); running in in-memory mode", e)
+
+    # Redis short-term session store (falls back to in-memory)
+    session_store: SessionStore
+    session_backend_name = "memory"
+    if s.redis_url:
+        try:
+            session_store = RedisSessionStore(s.redis_url, ttl_s=s.session_ttl_s)
+            session_backend_name = "redis"
+            log.info("Connected to Redis session store")
+        except Exception as e:  # noqa: BLE001
+            log.warning("Redis unavailable (%s); using in-memory session store", e)
+            session_store = InMemorySessionStore()
+    else:
+        session_store = InMemorySessionStore()
 
     sf = SiliconFlowClient(s) if s.siliconflow_api_key else None
     kb_backend = pg if pg is not None else _build_in_memory_kb([s.data_dir / "kb", s.kb_dir])
@@ -94,10 +113,29 @@ def create_app() -> FastAPI:
     )
     job_retriever = JobRetriever(job_backend, embedder=sf, reranker=sf, default_mode=s.rag_mode)  # type: ignore[arg-type]
 
-    agent = Agent(llm, default_registry(),
-                  AgentConfig(max_steps=s.agent_max_steps, tool_timeout_s=s.tool_timeout_s,
-                              tool_result_max_chars=s.tool_result_max_chars, prompt_version=s.prompt_version))
-    sessions: dict[str, Session] = {}
+    # Stage 3: Context manager + Long-term memory manager
+    context_mgr = ContextManager(
+        llm=llm,
+        budget=ContextBudget(
+            max_context_tokens=s.context_max_tokens,
+            recent_turns=s.context_recent_turns,
+            fold_old_tools=s.context_fold_old_tools,
+            enable_summary=s.context_enable_summary,
+        ),
+    )
+    mem_backend = pg if pg is not None else InMemoryMemoryBackend()
+    memory_mgr = MemoryManager(mem_backend, llm=llm, embedder=sf)
+
+    agent = Agent(
+        llm,
+        default_registry(),
+        AgentConfig(max_steps=s.agent_max_steps, tool_timeout_s=s.tool_timeout_s,
+                    tool_result_max_chars=s.tool_result_max_chars, prompt_version=s.prompt_version),
+        context_manager=context_mgr,
+    )
+    in_mem_apps: dict[str, ApplicationStore] = {}
+    in_mem_rems: dict[str, ReminderStore] = {}
+    bg_tasks: set[asyncio.Task[Any]] = set()
 
     @app.get("/api/health")
     def health() -> dict[str, Any]:
@@ -106,7 +144,9 @@ def create_app() -> FastAPI:
             "model": s.llm_model,
             "prompt_version": s.prompt_version,
             "storage": "postgres" if pg else "memory",
+            "session_store": session_backend_name,
             "rag_mode": s.rag_mode if sf else "bm25",
+            "context_max_tokens": s.context_max_tokens,
         }
 
     @app.get("/api/resumes")
@@ -185,36 +225,76 @@ def create_app() -> FastAPI:
         docs.jobs[jid] = Document(jid, "job", rec.title, rec.content)
         return {"job": rec.summary_dict()}
 
+    @app.get("/api/memories")
+    def list_memories(user_id: str = "default", status: str = "active") -> list[dict[str, Any]]:
+        return [m.to_dict() for m in mem_backend.list_memories(user_id, status=status)]
+
+    @app.delete("/api/memories/{memory_id}")
+    def delete_memory(memory_id: int) -> dict[str, Any]:
+        if not mem_backend.delete_memory(memory_id):
+            raise HTTPException(404, "memory not found")
+        return {"deleted": memory_id}
+
     @app.get("/api/sessions/{session_id}/applications")
     def applications(session_id: str) -> list[dict[str, Any]]:
         if pg:
             return [asdict(a) for a in pg.list_applications(session_id)]
-        if session_id not in sessions:
+        if session_id not in in_mem_apps:
             raise HTTPException(404, "session not found")
-        return [asdict(a) for a in sessions[session_id].ctx.applications.items]
+        return [asdict(a) for a in in_mem_apps[session_id].items]
 
     @app.post("/api/chat")
     async def chat(req: ChatRequest) -> EventSourceResponse:
         sid = req.session_id or uuid.uuid4().hex
-        sess = sessions.get(sid)
-        if sess is None:
-            ctx = ToolContext(
-                session_id=sid, docs=docs, kb_retriever=kb_retriever, job_retriever=job_retriever,
-                job_store=job_store, pg=pg, embedder=sf,
-            )
-            sess = sessions[sid] = Session(ctx)
+        sess = session_store.get(sid) or SessionData(session_id=sid, user_id=req.user_id)
         if req.resume_id:
-            sess.ctx.resume_id = req.resume_id
+            sess.resume_id = req.resume_id
+
+        recalled = await memory_mgr.recall(sess.user_id, req.message, top_k=s.memory_recall_top_k)
+        ctx = ToolContext(
+            session_id=sid,
+            docs=docs,
+            applications=in_mem_apps.setdefault(sid, ApplicationStore()),
+            reminders=in_mem_rems.setdefault(sid, ReminderStore()),
+            resume_id=sess.resume_id,
+            user_facts=[m.content for m in recalled],
+            kb_retriever=kb_retriever,
+            job_retriever=job_retriever,
+            job_store=job_store,
+            pg=pg,
+            embedder=sf,
+        )
+
+        async def _extract_bg(uid: str, u_msg: str, a_msg: str) -> None:
+            try:
+                await memory_mgr.extract_and_consolidate(uid, u_msg, a_msg)
+            except Exception as e:  # noqa: BLE001
+                log.warning("async memory extraction failed: %s", e)
 
         async def events():
             yield {"event": "session", "data": json.dumps({"session_id": sid})}
             stats = RunStats()
-            async for ev in agent.run(sess.history, req.message, sess.ctx, stats):
+            final_text = ""
+            async for ev in agent.run(sess.history, req.message, ctx, stats, context_state=sess.context_state):
+                if ev.type == "final":
+                    final_text = str(ev.data.get("content", ""))
                 yield {"event": ev.type, "data": json.dumps(ev.data, ensure_ascii=False, default=str)}
+
+            session_store.save(sess)
+            if final_text:
+                task = asyncio.create_task(_extract_bg(sess.user_id, req.message, final_text))
+                bg_tasks.add(task)
+                task.add_done_callback(bg_tasks.discard)
+
             yield {"event": "done", "data": json.dumps({
-                "steps": stats.steps, "latency_ms": round(stats.latency_ms),
+                "steps": stats.steps,
+                "latency_ms": round(stats.latency_ms),
                 "first_token_ms": round(stats.first_token_ms) if stats.first_token_ms else None,
-                "tokens": stats.usage.total_tokens})}
+                "tokens": stats.usage.total_tokens,
+                "saved_tokens": stats.context.saved_tokens,
+                "folded_tools": stats.context.folded_tool_msgs,
+                "summarized_turns": stats.context.summarized_turns,
+            })}
 
         return EventSourceResponse(events(), ping=15)
 

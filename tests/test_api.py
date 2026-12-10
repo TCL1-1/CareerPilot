@@ -6,6 +6,9 @@ from tests.conftest import FakeLLM, call
 
 
 def test_chat_streams_sse_events(monkeypatch):
+    base = main.get_settings()
+    monkeypatch.setattr(main, "get_settings", lambda: base.model_copy(
+        update={"database_url": "", "redis_url": "", "siliconflow_api_key": ""}))
     fake = FakeLLM([
         ChatResult(tool_calls=[call("add_application", '{"company": "北辰数据", "position": "后端"}')]),
         ChatResult(content="已添加"),

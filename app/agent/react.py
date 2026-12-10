@@ -16,6 +16,7 @@ from typing import Any
 
 from app import prompts
 from app.agent.events import Event
+from app.context import ContextManager, ContextState, ContextStats
 from app.llm import LLM, ChatResult, Delta, Usage
 from app.tools import ToolContext, ToolRegistry
 
@@ -35,20 +36,34 @@ class RunStats:
     latency_ms: float = 0.0
     first_token_ms: float | None = None
     hit_max_steps: bool = False
+    context: ContextStats = field(default_factory=ContextStats)
 
 
 class Agent:
-    def __init__(self, llm: LLM, registry: ToolRegistry, config: AgentConfig | None = None):
+    def __init__(
+        self,
+        llm: LLM,
+        registry: ToolRegistry,
+        config: AgentConfig | None = None,
+        context_manager: ContextManager | None = None,
+    ):
         self.llm = llm
         self.registry = registry
         self.cfg = config or AgentConfig()
+        self.context_manager = context_manager
 
     def system_prompt(self, ctx: ToolContext) -> str:
         return prompts.render("system", self.cfg.prompt_version, today=date.today().isoformat(),
                               resume_id=ctx.resume_id, user_facts=ctx.user_facts)
 
-    async def run(self, history: list[dict[str, Any]], user_message: str, ctx: ToolContext,
-                  stats: RunStats | None = None) -> AsyncIterator[Event]:
+    async def run(
+        self,
+        history: list[dict[str, Any]],
+        user_message: str,
+        ctx: ToolContext,
+        stats: RunStats | None = None,
+        context_state: ContextState | None = None,
+    ) -> AsyncIterator[Event]:
         """Run one user turn. ``history`` (user/assistant/tool messages, no system) is extended in place."""
         stats = stats or RunStats()
         start = time.perf_counter()
@@ -59,7 +74,12 @@ class Agent:
             stats.steps = step
             yield Event("step", {"step": step})
             force_final = step == self.cfg.max_steps
-            messages = [{"role": "system", "content": self.system_prompt(ctx)}, *history]
+            sys_prompt = self.system_prompt(ctx)
+            if self.context_manager is not None:
+                messages, ctx_stats = await self.context_manager.build(sys_prompt, history, context_state)
+                stats.context = ctx_stats
+            else:
+                messages = [{"role": "system", "content": sys_prompt}, *history]
             result: ChatResult | None = None
             try:
                 async for item in self.llm.stream(messages, tools, **({"tool_choice": "none"} if force_final else {})):

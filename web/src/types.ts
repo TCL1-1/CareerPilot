@@ -20,5 +20,23 @@ export interface ChatMessage {
   outputs: StructuredOutput[]
   pending?: boolean
   error?: string
-  meta?: { steps: number; latency_ms: number; first_token_ms: number | null; tokens: number }
+  meta?: {
+    steps: number
+    latency_ms: number
+    first_token_ms: number | null
+    tokens: number
+    saved_tokens?: number
+    folded_tools?: number
+    summarized_turns?: number
+  }
+}
+
+export interface MemoryItem {
+  id: number
+  mem_type: 'preference' | 'profile' | 'episodic'
+  key_topic: string
+  content: string
+  importance: number
+  status: string
+  updated_at: string
 }
