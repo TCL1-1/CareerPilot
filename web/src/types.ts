@@ -9,7 +9,7 @@ export interface ToolStep {
 }
 
 export interface StructuredOutput {
-  type: 'job_profile' | 'match_report'
+  type: 'job_profile' | 'match_report' | 'job_matches'
   data: Record<string, unknown>
 }
 

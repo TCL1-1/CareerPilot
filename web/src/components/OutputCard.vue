@@ -1,16 +1,17 @@
 <script setup lang="ts">
 import { computed } from 'vue'
-import { NCard, NTag, NProgress, NDescriptions, NDescriptionsItem, NSpace } from 'naive-ui'
+import { NCard, NTag, NProgress, NDescriptions, NDescriptionsItem, NSpace, NButton } from 'naive-ui'
 import type { StructuredOutput } from '../types'
 
 const props = defineProps<{ output: StructuredOutput }>()
+const emit = defineEmits<{ (e: 'ask', prompt: string): void }>()
 const d = computed(() => props.output.data as Record<string, any>)
-const salary = computed(() => {
-  const x = d.value
+const fmtSal = (x: Record<string, any>) => {
   if (x.daily_wage) return `${x.daily_wage} 元/天`
-  if (x.salary_min_k == null) return '—'
-  return `${x.salary_min_k}k-${x.salary_max_k}k${x.salary_months ? ` · ${x.salary_months} 薪` : ''}`
-})
+  if (x.salary_min_k == null) return '面议'
+  return `${x.salary_min_k}k-${x.salary_max_k}k${x.salary_months ? ` · ${x.salary_months}薪` : ''}`
+}
+const salary = computed(() => fmtSal(d.value))
 const years = computed(() => {
   const { min_years: a, max_years: b } = d.value
   if (a == null) return '—'
@@ -43,6 +44,27 @@ const scoreColor = computed(() => (d.value.score >= 75 ? '#18a058' : d.value.sco
     </div>
     <div v-if="d.suggestions?.length"><b>建议</b><ul><li v-for="s in d.suggestions" :key="s">{{ s }}</li></ul></div>
   </n-card>
+
+  <n-card v-else-if="output.type === 'job_matches'" size="small" :title="`🔍 匹配岗位推荐（共筛出 ${d.filtered_count} 个，展示 Top ${d.jobs?.length ?? 0}）`" class="card">
+    <div class="job-list">
+      <div v-for="j in d.jobs" :key="j.job_id" class="job-item">
+        <div class="job-head">
+          <b>{{ j.title }}</b>
+          <n-space size="small">
+            <n-tag size="tiny" type="success">{{ j.job_type }}</n-tag>
+            <n-tag v-if="j.city" size="tiny" type="info">{{ j.city }}</n-tag>
+            <n-tag size="tiny">{{ j.category }}</n-tag>
+          </n-space>
+        </div>
+        <div class="job-meta">
+          <span>{{ j.company || '—' }}</span> · <span>{{ fmtSal(j) }}</span> · <span class="mono">{{ j.job_id }}</span>
+          <n-button size="tiny" quaternary type="primary" @click="emit('ask', `分析一下我的简历和 ${j.job_id} 的匹配度`)">
+            分析匹配度
+          </n-button>
+        </div>
+      </div>
+    </div>
+  </n-card>
 </template>
 
 <style scoped>
@@ -50,4 +72,9 @@ const scoreColor = computed(() => (d.value.score >= 75 ? '#18a058' : d.value.sco
 .row { margin-top: 8px; display: flex; gap: 6px; align-items: baseline; }
 .cols { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-top: 8px; }
 ul { margin: 4px 0; padding-left: 18px; }
+.job-list { display: flex; flex-direction: column; gap: 8px; }
+.job-item { padding: 8px 10px; border-radius: 6px; background: #1a1e25; border: 1px solid #2b303a; }
+.job-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap; }
+.job-meta { margin-top: 4px; font-size: 12px; opacity: 0.8; display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.mono { font-family: Consolas, monospace; opacity: 0.65; }
 </style>
