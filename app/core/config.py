@@ -26,9 +26,25 @@ class Settings(BaseSettings):
     tool_timeout_s: float = 15.0
     tool_result_max_chars: int = 4000
 
-    # Stage 1: demo data is read from the eval fixtures (see docs/adr/0007).
+    # Stage 2: SiliconFlow Embedding + Rerank
+    siliconflow_api_key: str = ""
+    siliconflow_base_url: str = "https://api.siliconflow.cn/v1"
+    embedding_model: str = "BAAI/bge-m3"
+    embedding_dim: int = 1024
+    rerank_model: str = "BAAI/bge-reranker-v2-m3"
+
+    # Stage 2: Storage & RAG
+    database_url: str = ""
+    redis_url: str = "redis://localhost:6379/0"
+    rag_mode: str = "hybrid_rerank"  # bm25 | vector | hybrid | hybrid_rerank
+    rag_chunk_strategy: str = "markdown"  # markdown | fixed
+    rag_query_rewrite: bool = False
+
+    # Fixture/seed directories
     data_dir: Path = ROOT / "evals" / "fixtures"
-    prompt_version: str = "v2"
+    kb_dir: Path = ROOT / "data" / "kb"
+    seed_jobs_path: Path = ROOT / "data" / "seed_jobs.json"
+    prompt_version: str = "v3"
 
 
 @lru_cache

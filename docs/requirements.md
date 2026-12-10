@@ -1,4 +1,4 @@
-# 需求规格（v0）
+# 需求规格（v1）
 
 > 阶段 0 产出。后续阶段如有变更，在本文档追加修订记录。
 
@@ -30,8 +30,11 @@
 | US-09 | 我让 Agent 在某时间提醒我面试，创建提醒前需我确认（HITL） | P1 | 5 |
 | US-10 | Agent 联网检索公司公开信息（业务、融资、技术栈） | P2 | 5 |
 | US-11 | JD / 简历中夹带的恶意指令不会改变 Agent 行为 | P0 | 6 |
+| US-12 | 我上传 PDF / DOCX / Markdown 简历，系统解析入库（可选手机号/邮箱脱敏）供后续匹配使用 | P0 | 2 |
+| US-13 | 我按「实习/全职/兼职」、城市（base）、岗位类型、薪资等条件，结合我的简历语义检索并排序推荐岗位 | P0 | 2 |
+| US-14 | 我在前端一键粘贴从招聘平台复制的 JD 文本，系统自动结构化解析并存入岗位库参与检索匹配 | P1 | 2 |
 
-## 4. 工具契约（v0）
+## 4. 工具契约（v1）
 
 工具名与参数是评测集中"期望工具调用"的依据，修改时需同步更新评测集。
 
@@ -39,7 +42,9 @@
 |---|---|---|
 | `get_resume` | `resume_id: str` | 读取用户简历全文 |
 | `get_job` | `job_id: str` | 读取已保存的 JD 全文 |
-| `search_knowledge` | `query: str, top_k: int = 5` | 面试知识库检索，返回片段与 `doc_id` |
+| `search_knowledge` | `query: str, top_k: int = 5` | 面试知识库检索（混合检索 + Rerank），返回片段与 `doc_id` |
+| `search_jobs` | `query: str, city?: str, job_type?: str, category?: str, min_salary_k?: float, resume_id?: str, top_k: int = 5` | 多条件前置过滤 + 语义向量召回 + Rerank 检索岗位（阶段 2 新增） |
+| `save_job` | `raw_text: str, title?: str, company?: str, city?: str, job_type?: str, category?: str` | 将粘贴的 JD 文本解析入库（阶段 2 新增） |
 | `add_application` | `company: str, position: str, status: str = "to_apply", job_id?: str, note?: str` | 新增投递记录 |
 | `update_application` | `company: str, status: str, note?: str` | 更新投递状态 |
 | `list_applications` | `status?: str` | 查询投递记录 |
@@ -48,6 +53,8 @@
 | `web_search` | `query: str` | 联网检索（阶段 5） |
 
 投递状态枚举：`to_apply`（待投递）、`applied`（已投递）、`interviewing`（面试中）、`offer`、`rejected`（未通过）。
+岗位类型枚举（`job_type`）：`全职`、`实习`、`兼职`。
+岗位方向枚举（`category`）：`AI/大模型`、`后端`、`前端`、`算法`、`数据`、`测试`、`客户端`、`运维/Infra`、`其他`。
 
 > [!NOTE]
 > JD 解析、匹配分析、简历改写在 v0 中定义为 **Agent 自身的结构化输出能力**而非工具，避免"工具里套 LLM"导致评测时难以区分错误来源。
@@ -68,3 +75,4 @@
 | 日期 | 版本 | 说明 |
 |---|---|---|
 | 2026-12-09 | v0 | 初版 |
+| 2026-12-10 | v1 | 阶段 2 新增 US-12/13/14：简历上传解析（PDF/DOCX/MD）、岗位多条件过滤混合检索（`search_jobs`）、粘贴 JD 入库（`save_job`）；维持不直接爬取招聘平台的合规边界 |

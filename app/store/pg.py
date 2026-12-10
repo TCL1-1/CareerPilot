@@ -1,0 +1,304 @@
+"""PostgreSQL + pgvector persistence backend (Stage 2)."""
+from __future__ import annotations
+
+from pathlib import Path
+from typing import Any
+
+import psycopg
+from pgvector.psycopg import register_vector
+from psycopg.rows import dict_row
+from psycopg_pool import ConnectionPool
+
+from app.rag.chunker import Chunk
+from app.rag.job_search import JobFilter, JobRecord
+from app.rag.parser import content_hash
+from app.rag.retriever import IndexedChunk
+from app.store import Application, Document, Reminder
+
+SCHEMA_SQL = (Path(__file__).parent / "schema.sql").read_text(encoding="utf-8")
+
+
+def _configure(conn: psycopg.Connection) -> None:
+    register_vector(conn)
+
+
+class PGStore:
+    """Thread-safe PostgreSQL + pgvector repository implementing ChunkBackend & JobBackend."""
+
+    def __init__(self, dsn: str):
+        self.dsn = dsn
+        self.ensure_schema()
+        self.pool = ConnectionPool(dsn, min_size=1, max_size=8, configure=_configure,
+                                   kwargs={"row_factory": dict_row})
+
+    def ensure_schema(self) -> None:
+        with psycopg.connect(self.dsn, autocommit=True) as conn:
+            conn.execute(SCHEMA_SQL)
+
+    def close(self) -> None:
+        self.pool.close()
+
+    # ------------------------------------------------------------------ KB docs & chunks
+    def kb_hashes(self) -> dict[str, str]:
+        with self.pool.connection() as conn:
+            rows = conn.execute("SELECT doc_id, content_hash FROM kb_docs").fetchall()
+            return {r["doc_id"]: r["content_hash"] for r in rows}
+
+    def kb_strategies_for_doc(self, doc_id: str) -> set[str]:
+        with self.pool.connection() as conn:
+            rows = conn.execute("SELECT DISTINCT strategy FROM kb_chunks WHERE doc_id = %s", (doc_id,)).fetchall()
+            return {r["strategy"] for r in rows}
+
+    def upsert_kb_doc(self, doc_id: str, title: str, tags: list[str], content: str, doc_hash: str) -> None:
+        with self.pool.connection() as conn:
+            conn.execute(
+                """
+                INSERT INTO kb_docs (doc_id, title, tags, content, content_hash, updated_at)
+                VALUES (%s, %s, %s, %s, %s, NOW())
+                ON CONFLICT (doc_id) DO UPDATE SET
+                    title = EXCLUDED.title, tags = EXCLUDED.tags, content = EXCLUDED.content,
+                    content_hash = EXCLUDED.content_hash, updated_at = NOW()
+                """,
+                (doc_id, title, tags, content, doc_hash),
+            )
+
+    def replace_kb_chunks(self, doc_id: str, strategy: str, chunks: list[Chunk],
+                          embeddings: list[list[float]]) -> None:
+        with self.pool.connection() as conn:
+            conn.execute("DELETE FROM kb_chunks WHERE doc_id = %s AND strategy = %s", (doc_id, strategy))
+            with conn.cursor() as cur:
+                cur.executemany(
+                    """
+                    INSERT INTO kb_chunks (doc_id, chunk_index, strategy, heading, content, token_count, embedding)
+                    VALUES (%s, %s, %s, %s, %s, %s, %s)
+                    """,
+                    [(doc_id, c.chunk_index, strategy, c.heading, c.content, c.token_count, vec)
+                     for c, vec in zip(chunks, embeddings, strict=True)],
+                )
+
+    def delete_kb_docs(self, doc_ids: list[str]) -> None:
+        if not doc_ids:
+            return
+        with self.pool.connection() as conn:
+            conn.execute("DELETE FROM kb_docs WHERE doc_id = ANY(%s)", (doc_ids,))
+
+    def all_chunks(self, strategy: str) -> list[IndexedChunk]:
+        with self.pool.connection() as conn:
+            rows = conn.execute(
+                """
+                SELECT c.doc_id, d.title, c.heading, c.chunk_index, c.content
+                FROM kb_chunks c JOIN kb_docs d ON c.doc_id = d.doc_id
+                WHERE c.strategy = %s
+                ORDER BY c.doc_id, c.chunk_index
+                """,
+                (strategy,),
+            ).fetchall()
+            return [
+                IndexedChunk(f"{r['doc_id']}#{r['chunk_index']}", r["doc_id"], r["title"],
+                             r["heading"], r["chunk_index"], r["content"])
+                for r in rows
+            ]
+
+    def vector_search(self, query_vec: list[float], strategy: str, top_k: int) -> list[tuple[IndexedChunk, float]]:
+        with self.pool.connection() as conn:
+            rows = conn.execute(
+                """
+                SELECT c.doc_id, d.title, c.heading, c.chunk_index, c.content,
+                       1 - (c.embedding <=> %s::vector) AS similarity
+                FROM kb_chunks c JOIN kb_docs d ON c.doc_id = d.doc_id
+                WHERE c.strategy = %s AND c.embedding IS NOT NULL
+                ORDER BY c.embedding <=> %s::vector
+                LIMIT %s
+                """,
+                (query_vec, strategy, query_vec, top_k),
+            ).fetchall()
+            return [
+                (IndexedChunk(f"{r['doc_id']}#{r['chunk_index']}", r["doc_id"], r["title"],
+                              r["heading"], r["chunk_index"], r["content"]), float(r["similarity"]))
+                for r in rows
+            ]
+
+    # ------------------------------------------------------------------ Resumes
+    def upsert_resume(self, resume_id: str, title: str, content: str, *, filename: str | None = None,
+                      masked_content: str | None = None, embedding: list[float] | None = None) -> None:
+        with self.pool.connection() as conn:
+            conn.execute(
+                """
+                INSERT INTO resumes (id, title, filename, content, masked_content, embedding)
+                VALUES (%s, %s, %s, %s, %s, %s)
+                ON CONFLICT (id) DO UPDATE SET
+                    title = EXCLUDED.title, filename = EXCLUDED.filename, content = EXCLUDED.content,
+                    masked_content = EXCLUDED.masked_content,
+                    embedding = COALESCE(EXCLUDED.embedding, resumes.embedding)
+                """,
+                (resume_id, title, filename, content, masked_content, embedding),
+            )
+
+    def get_resume(self, resume_id: str) -> Document | None:
+        with self.pool.connection() as conn:
+            r = conn.execute("SELECT id, title, content, masked_content FROM resumes WHERE id = %s",
+                             (resume_id,)).fetchone()
+            if not r:
+                return None
+            return Document(r["id"], "resume", r["title"], r["masked_content"] or r["content"])
+
+    def list_resumes(self) -> list[dict[str, str]]:
+        with self.pool.connection() as conn:
+            rows = conn.execute("SELECT id, title FROM resumes ORDER BY created_at DESC, id").fetchall()
+            return [{"id": r["id"], "title": r["title"]} for r in rows]
+
+    # ------------------------------------------------------------------ Jobs
+    def job_hashes(self) -> dict[str, str]:
+        with self.pool.connection() as conn:
+            rows = conn.execute("SELECT id, COALESCE(content_hash, '') AS h FROM jobs").fetchall()
+            return {r["id"]: r["h"] for r in rows}
+
+    def upsert_job(self, job: JobRecord) -> None:
+        h = content_hash(f"{job.title}|{job.company}|{job.city}|{job.job_type}|{job.category}|{job.content}")
+        with self.pool.connection() as conn:
+            conn.execute(
+                """
+                INSERT INTO jobs (id, title, company, city, job_type, category, salary_min_k, salary_max_k,
+                                  salary_months, daily_wage, education, min_years, max_years, content,
+                                  content_hash, source, embedding)
+                VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+                ON CONFLICT (id) DO UPDATE SET
+                    title = EXCLUDED.title, company = EXCLUDED.company, city = EXCLUDED.city,
+                    job_type = EXCLUDED.job_type, category = EXCLUDED.category,
+                    salary_min_k = EXCLUDED.salary_min_k, salary_max_k = EXCLUDED.salary_max_k,
+                    salary_months = EXCLUDED.salary_months, daily_wage = EXCLUDED.daily_wage,
+                    education = EXCLUDED.education, min_years = EXCLUDED.min_years, max_years = EXCLUDED.max_years,
+                    content = EXCLUDED.content, content_hash = EXCLUDED.content_hash,
+                    source = EXCLUDED.source, embedding = COALESCE(EXCLUDED.embedding, jobs.embedding)
+                """,
+                (job.id, job.title, job.company, job.city, job.job_type, job.category, job.salary_min_k,
+                 job.salary_max_k, job.salary_months, job.daily_wage, job.education, job.min_years,
+                 job.max_years, job.content, h, job.source, job.embedding),
+            )
+
+    def get_job(self, job_id: str) -> JobRecord | None:
+        with self.pool.connection() as conn:
+            r = conn.execute(
+                """
+                SELECT id, title, company, city, job_type, category, salary_min_k, salary_max_k,
+                       salary_months, daily_wage, education, min_years, max_years, content, source
+                FROM jobs WHERE id = %s
+                """,
+                (job_id,),
+            ).fetchone()
+            return self._row_to_job(r) if r else None
+
+    @staticmethod
+    def _filter_sql(flt: JobFilter) -> tuple[str, list[Any]]:
+        clauses: list[str] = ["TRUE"]
+        params: list[Any] = []
+        if flt.city:
+            clauses.append("city ILIKE %s")
+            params.append(f"%{flt.city.strip()}%")
+        if flt.job_type:
+            clauses.append("job_type = %s")
+            params.append(flt.job_type.strip())
+        if flt.category:
+            clauses.append("category ILIKE %s")
+            params.append(f"%{flt.category.strip()}%")
+        if flt.min_salary_k is not None:
+            clauses.append("COALESCE(salary_max_k, salary_min_k) >= %s")
+            params.append(flt.min_salary_k)
+        return " AND ".join(clauses), params
+
+    @staticmethod
+    def _row_to_job(r: dict[str, Any]) -> JobRecord:
+        return JobRecord(
+            id=r["id"], title=r["title"], company=r["company"], city=r["city"],
+            job_type=r["job_type"], category=r["category"], content=r["content"],
+            salary_min_k=r["salary_min_k"], salary_max_k=r["salary_max_k"],
+            salary_months=r["salary_months"], daily_wage=r["daily_wage"],
+            education=r["education"], min_years=r["min_years"], max_years=r["max_years"],
+            source=r["source"],
+        )
+
+    def filter_jobs(self, flt: JobFilter) -> list[JobRecord]:
+        where, params = self._filter_sql(flt)
+        with self.pool.connection() as conn:
+            rows = conn.execute(
+                f"""
+                SELECT id, title, company, city, job_type, category, salary_min_k, salary_max_k,
+                       salary_months, daily_wage, education, min_years, max_years, content, source
+                FROM jobs WHERE {where} ORDER BY created_at DESC, id
+                """,
+                params,
+            ).fetchall()
+            return [self._row_to_job(r) for r in rows]
+
+    def vector_search_jobs(self, query_vec: list[float], flt: JobFilter, top_k: int) -> list[tuple[JobRecord, float]]:
+        where, params = self._filter_sql(flt)
+        with self.pool.connection() as conn:
+            rows = conn.execute(
+                f"""
+                SELECT id, title, company, city, job_type, category, salary_min_k, salary_max_k,
+                       salary_months, daily_wage, education, min_years, max_years, content, source,
+                       1 - (embedding <=> %s::vector) AS similarity
+                FROM jobs
+                WHERE {where} AND embedding IS NOT NULL
+                ORDER BY embedding <=> %s::vector
+                LIMIT %s
+                """,
+                [query_vec, *params, query_vec, top_k],
+            ).fetchall()
+            return [(self._row_to_job(r), float(r["similarity"])) for r in rows]
+
+    # ------------------------------------------------------------------ Applications & Reminders
+    def add_application(self, session_id: str, app: Application) -> Application:
+        with self.pool.connection() as conn:
+            conn.execute(
+                """
+                INSERT INTO applications (session_id, company, position, status, job_id, note)
+                VALUES (%s, %s, %s, %s, %s, %s)
+                """,
+                (session_id, app.company, app.position, app.status, app.job_id, app.note),
+            )
+        return app
+
+    def list_applications(self, session_id: str, status: str | None = None) -> list[Application]:
+        with self.pool.connection() as conn:
+            if status:
+                rows = conn.execute(
+                    "SELECT company, position, status, job_id, note, updated_at "
+                    "FROM applications WHERE session_id = %s AND status = %s ORDER BY id",
+                    (session_id, status),
+                ).fetchall()
+            else:
+                rows = conn.execute(
+                    "SELECT company, position, status, job_id, note, updated_at "
+                    "FROM applications WHERE session_id = %s ORDER BY id",
+                    (session_id,),
+                ).fetchall()
+            return [
+                Application(r["company"], r["position"], r["status"], r["job_id"], r["note"],
+                            r["updated_at"].isoformat(timespec="seconds"))
+                for r in rows
+            ]
+
+    def update_application(self, session_id: str, company: str, status: str,
+                           note: str | None = None) -> list[Application]:
+        with self.pool.connection() as conn:
+            rows = conn.execute(
+                """
+                UPDATE applications
+                SET status = %s, note = COALESCE(%s, note), updated_at = NOW()
+                WHERE session_id = %s AND (company ILIKE %s OR %s ILIKE '%%' || company || '%%')
+                RETURNING company, position, status, job_id, note, updated_at
+                """,
+                (status, note, session_id, f"%{company.strip()}%", company.strip()),
+            ).fetchall()
+            return [
+                Application(r["company"], r["position"], r["status"], r["job_id"], r["note"],
+                            r["updated_at"].isoformat(timespec="seconds"))
+                for r in rows
+            ]
+
+    def add_reminder(self, session_id: str, r: Reminder) -> Reminder:
+        with self.pool.connection() as conn:
+            conn.execute("INSERT INTO reminders (session_id, title, due) VALUES (%s, %s, %s)",
+                         (session_id, r.title, r.due))
+        return r
