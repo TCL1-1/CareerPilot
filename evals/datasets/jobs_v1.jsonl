@@ -1,0 +1,25 @@
+{"id": "job-001", "query": "AI Agent 和 RAG 研发", "filter": {"city": "杭州", "job_type": "实习", "category": "AI/大模型"}, "resume_id": "r001", "expected_top_ids": ["j101"]}
+{"id": "job-002", "query": "2027届校招 AI Agent 开发，Python FastAPI RAG", "filter": {"city": "杭州", "job_type": "全职", "category": "AI/大模型"}, "resume_id": "r001", "expected_top_ids": ["jd001", "j102"]}
+{"id": "job-003", "query": "远程兼职做 Agent Prompt 和 MCP 工具对接", "filter": {"city": "远程", "job_type": "兼职", "category": "AI/大模型"}, "resume_id": null, "expected_top_ids": ["j105"]}
+{"id": "job-004", "query": "Vue3 + TypeScript 商家中台和低代码表单优化", "filter": {"city": "上海", "job_type": "全职", "category": "前端"}, "resume_id": "r002", "expected_top_ids": ["j301", "jd003"]}
+{"id": "job-005", "query": "前端实习，做 AI 流式聊天界面 Vue3", "filter": {"city": "杭州", "job_type": "实习", "category": "前端"}, "resume_id": null, "expected_top_ids": ["j302"]}
+{"id": "job-006", "query": "周末或远程兼职写 Vue3 数据大屏和后台页面", "filter": {"city": "远程", "job_type": "兼职", "category": "前端"}, "resume_id": "r002", "expected_top_ids": ["j307"]}
+{"id": "job-007", "query": "FastAPI 后端实习，MySQL Redis", "filter": {"city": "杭州", "job_type": "实习", "category": "后端"}, "resume_id": "r001", "expected_top_ids": ["j201"]}
+{"id": "job-008", "query": "Python 后端校招，FastAPI PostgreSQL Docker", "filter": {"city": "杭州", "job_type": "全职", "category": "后端"}, "resume_id": "r001", "expected_top_ids": ["j202"]}
+{"id": "job-009", "query": "全远程 Python 后端和 pgvector 搜索开发", "filter": {"city": "远程", "job_type": "全职", "category": "后端"}, "resume_id": null, "expected_top_ids": ["j213"]}
+{"id": "job-010", "query": "兼职接单做 FastAPI 后端接口和支付回调", "filter": {"city": "远程", "job_type": "兼职", "category": "后端"}, "resume_id": null, "expected_top_ids": ["j208"]}
+{"id": "job-011", "query": "上海高薪 AI 全栈，同时用 Vue3 和 FastAPI", "filter": {"city": "上海", "job_type": "全职", "category": "AI/大模型", "min_salary_k": 30}, "resume_id": null, "expected_top_ids": ["j106"]}
+{"id": "job-012", "query": "上海医疗金融文档解析和 RAG 召回评测", "filter": {"city": "上海", "job_type": "实习", "category": "AI/大模型"}, "resume_id": "r001", "expected_top_ids": ["j104"]}
+{"id": "job-013", "query": "深圳做百万级文档知识库和 pgvector 混合检索", "filter": {"city": "深圳", "job_type": "全职", "category": "AI/大模型"}, "resume_id": null, "expected_top_ids": ["j107"]}
+{"id": "job-014", "query": "深圳 vLLM 推理加速和 KV Cache 优化", "filter": {"city": "深圳", "job_type": "实习", "category": "AI/大模型"}, "resume_id": null, "expected_top_ids": ["j109"]}
+{"id": "job-015", "query": "北京大模型 SFT LoRA 和 DPO 对齐算法", "filter": {"city": "北京", "job_type": "全职", "category": "算法", "min_salary_k": 40}, "resume_id": null, "expected_top_ids": ["j401"]}
+{"id": "job-016", "query": "杭州搜索和 Embedding Rerank 模型微调实习", "filter": {"city": "杭州", "job_type": "实习", "category": "算法"}, "resume_id": null, "expected_top_ids": ["j402"]}
+{"id": "job-017", "query": "杭州搭建 LLM Agent 自动化评测和安全测试体系", "filter": {"city": "杭州", "job_type": "全职", "category": "测试"}, "resume_id": "r001", "expected_top_ids": ["j601"]}
+{"id": "job-018", "query": "北京 Python pytest 接口自动化测试实习", "filter": {"city": "北京", "job_type": "实习", "category": "测试"}, "resume_id": "r001", "expected_top_ids": ["j602"]}
+{"id": "job-019", "query": "北京 Flink Kafka 实时数仓开发，月薪 35k 以上", "filter": {"city": "北京", "job_type": "全职", "category": "数据", "min_salary_k": 35}, "resume_id": null, "expected_top_ids": ["j503"]}
+{"id": "job-020", "query": "深圳 GPU 推理集群和 K8s AI Infra 基础设施", "filter": {"city": "深圳", "job_type": "全职", "category": "运维/Infra", "min_salary_k": 40}, "resume_id": null, "expected_top_ids": ["j703"]}
+{"id": "job-021", "query": "远程兼职帮小团队配 Docker Compose、Caddy HTTPS 和 PG 备份", "filter": {"city": "远程", "job_type": "兼职", "category": "运维/Infra"}, "resume_id": null, "expected_top_ids": ["j704"]}
+{"id": "job-022", "query": "杭州兼职做课程 PDF 问答和模拟面试辅导机器人", "filter": {"city": "杭州", "job_type": "兼职", "category": "AI/大模型"}, "resume_id": "r001", "expected_top_ids": ["j114"]}
+{"id": "job-023", "query": "上海微前端 qiankun 和前端监控 SDK 架构", "filter": {"city": "上海", "job_type": "全职", "category": "前端", "min_salary_k": 40}, "resume_id": "r002", "expected_top_ids": ["j303", "jd003"]}
+{"id": "job-024", "query": "杭州数据可视化 BI 大屏和低代码引擎，月薪 35k 以上", "filter": {"city": "杭州", "job_type": "全职", "category": "前端", "min_salary_k": 35}, "resume_id": "r002", "expected_top_ids": ["j309"]}
+{"id": "job-025", "query": "深圳大模型微调算法实习生，PyTorch LoRA", "filter": {"city": "深圳", "job_type": "实习", "category": "算法"}, "resume_id": null, "expected_top_ids": ["jd004"]}

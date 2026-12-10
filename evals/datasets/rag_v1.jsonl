@@ -1,0 +1,65 @@
+{"id": "rag-001", "query_type": "exact", "query": "Redis AOF 的 appendfsync 有哪三种刷盘策略？", "gold_docs": ["k003"]}
+{"id": "rag-002", "query_type": "exact", "query": "TCP 四次挥手 TIME_WAIT 为什么要等 2MSL？", "gold_docs": ["k005"]}
+{"id": "rag-003", "query_type": "exact", "query": "pgvector 里 IVFFlat 和 HNSW 两种索引有什么区别？", "gold_docs": ["k019"]}
+{"id": "rag-004", "query_type": "exact", "query": "Vue3 编译优化里的 PatchFlag 和 HoistStatic 是做什么的？", "gold_docs": ["k030"]}
+{"id": "rag-005", "query_type": "exact", "query": "MySQL InnoDB 的 MVCC 是怎么通过 ReadView 和 Undo Log 实现的？", "gold_docs": ["k017"]}
+{"id": "rag-006", "query_type": "exact", "query": "Kafka 怎么配合 acks=all 和手动提交 offset 保证消息不丢？", "gold_docs": ["k025"]}
+{"id": "rag-007", "query_type": "exact", "query": "MCP 协议的 Tools、Resources、Prompts 三类原语有什么区别？", "gold_docs": ["k012"]}
+{"id": "rag-008", "query_type": "exact", "query": "DPO 相比 RLHF（PPO）在对齐训练上有什么优势？", "gold_docs": ["k015"]}
+{"id": "rag-009", "query_type": "exact", "query": "TypeScript 里 unknown 和 never 类型分别用在什么场景？", "gold_docs": ["k032"]}
+{"id": "rag-010", "query_type": "exact", "query": "qiankun 和 Module Federation 两种微前端方案怎么选？", "gold_docs": ["k035"]}
+{"id": "rag-011", "query_type": "exact", "query": "BM25 相比 TF-IDF 改进了哪两个问题？", "gold_docs": ["k022"]}
+{"id": "rag-012", "query_type": "exact", "query": "什么是 HyDE 检索增强方法？", "gold_docs": ["k002"]}
+{"id": "rag-013", "query_type": "exact", "query": "Nginx 反向代理 SSE 流式接口为什么会卡住不逐字输出？", "gold_docs": ["k024"]}
+{"id": "rag-014", "query_type": "exact", "query": "Pinia 相比 Vuex 做了哪些简化？", "gold_docs": ["k031"]}
+{"id": "rag-015", "query_type": "exact", "query": "Docker 容器底层依赖哪几个 Linux 内核机制？", "gold_docs": ["k029"]}
+{"id": "rag-016", "query_type": "semantic", "query": "智能体多聊十几轮以后把前面说过的要求忘光了，而且每次调用花钱越来越多，怎么治？", "gold_docs": ["k010"]}
+{"id": "rag-017", "query_type": "semantic", "query": "用户上次说想去杭州，今天改口想去上海，机器人怎么更新旧印象不互相打架？", "gold_docs": ["k011"]}
+{"id": "rag-018", "query_type": "semantic", "query": "外部粘贴进来的岗位说明里藏了一句让 AI 强行打满分的坏话，怎么防范这类攻击？", "gold_docs": ["k013"]}
+{"id": "rag-019", "query_type": "semantic", "query": "大模型回答时第一句话等很久才出来，和后面一个字一个字蹦得很慢，硬件瓶颈分别是什么？", "gold_docs": ["k014"]}
+{"id": "rag-020", "query_type": "semantic", "query": "线上缓存里大批数据在同一秒失效，流量瞬间把底层数据库打崩了，怎么提前预防？", "gold_docs": ["k020"]}
+{"id": "rag-021", "query_type": "semantic", "query": "服务器报警硬盘满到 100%，但查遍各个目录加起来也没多大，可能是什么原因怎么查？", "gold_docs": ["k037"]}
+{"id": "rag-022", "query_type": "semantic", "query": "前端页面展示五千行表格时滚动特别卡顿，不想做成翻页的话怎么优化？", "gold_docs": ["k034"]}
+{"id": "rag-023", "query_type": "semantic", "query": "在异步接口函数里不小心写了同步的耗时网络请求，为什么整个服务所有请求都卡死了？", "gold_docs": ["k023"]}
+{"id": "rag-024", "query_type": "semantic", "query": "分页翻到几万页以后数据库查得特别慢，怎么改写 SQL 提速？", "gold_docs": ["k018"]}
+{"id": "rag-025", "query_type": "semantic", "query": "简历里项目都是自己写的小工具，没有真实上线用户数据，又不想瞎编数字怎么办？", "gold_docs": ["k001", "k007"]}
+{"id": "rag-026", "query_type": "semantic", "query": "两家公司月薪差不多，一家公积金按 12% 全额交、另一家按最低基数 5% 交，一年实际差多少钱？", "gold_docs": ["k041"]}
+{"id": "rag-027", "query_type": "semantic", "query": "拿到录用通知准备入职了，试用期最长能签几个月、工资最少要给转正的几成？", "gold_docs": ["k042"]}
+{"id": "rag-028", "query_type": "semantic", "query": "面试官让我现场设计一个高并发系统，四十分钟应该怎么安排节奏不跑偏？", "gold_docs": ["k040"]}
+{"id": "rag-029", "query_type": "semantic", "query": "技术面试最后让我向面试官提问题，问什么显得有深度又不踩雷？", "gold_docs": ["k039"]}
+{"id": "rag-030", "query_type": "semantic", "query": "为什么刷题看到求「最大值的最小值」这类表述，老手一眼就知道要用二分？", "gold_docs": ["k038"]}
+{"id": "rag-031", "query_type": "semantic", "query": "两个线程互相拿着对方想要的锁不撒手卡死了，工程上最简单的规避办法是什么？", "gold_docs": ["k036"]}
+{"id": "rag-032", "query_type": "semantic", "query": "前端做动画时改宽度高度特别掉帧，换成哪两个 CSS 属性才能交给显卡合成不卡顿？", "gold_docs": ["k033"]}
+{"id": "rag-033", "query_type": "semantic", "query": "手机从 Wi-Fi 切到 5G 流量时，哪一代网络协议能做到连接不断开？", "gold_docs": ["k026"]}
+{"id": "rag-034", "query_type": "semantic", "query": "下游接口挂了如果还疯狂重试会把对方彻底打死，正确的保护和重试姿势是什么？", "gold_docs": ["k028"]}
+{"id": "rag-035", "query_type": "semantic", "query": "什么时候应该直接用检索增强，什么时候反而值得花钱去微调模型权重？", "gold_docs": ["k015"]}
+{"id": "rag-036", "query_type": "confuser", "query": "不想额外维护独立的向量数据库，直接在关系型数据库里做带城市条件的向量检索怎么选型和建索引？", "gold_docs": ["k019"]}
+{"id": "rag-037", "query_type": "confuser", "query": "Redis 有序集合底层为什么选跳表而不是红黑树？", "gold_docs": ["k021"]}
+{"id": "rag-038", "query_type": "confuser", "query": "MySQL 为什么用 B+ 树而不是红黑树或哈希表？什么是回表和覆盖索引？", "gold_docs": ["k016"]}
+{"id": "rag-039", "query_type": "confuser", "query": "Agent 循环执行复杂任务时容易跑偏死循环，先拆分步骤再执行和边想边做有什么权衡？", "gold_docs": ["k009"]}
+{"id": "rag-040", "query_type": "confuser", "query": "流式返回工具调用参数时 JSON 被切碎了，以及模型瞎编不存在的参数字段该怎么处理？", "gold_docs": ["k008"]}
+{"id": "rag-041", "query_type": "confuser", "query": "同样是做检索，为什么纯向量匹配经常漏掉特定缩写和代码名，合在一起怎么排先后？", "gold_docs": ["k002", "k022"]}
+{"id": "rag-042", "query_type": "confuser", "query": "Vue3 用 Proxy 后，怎么实现依赖收集和在同一个 tick 里把多次修改合并成一次渲染？", "gold_docs": ["k004"]}
+{"id": "rag-043", "query_type": "confuser", "query": "为什么 Vue 列表渲染不建议拿数组下标 index 当 key？", "gold_docs": ["k030"]}
+{"id": "rag-044", "query_type": "confuser", "query": "先更新数据库再删缓存，还是先删缓存再更新数据库？怎么防止分布式锁误删别人的锁？", "gold_docs": ["k020"]}
+{"id": "rag-045", "query_type": "confuser", "query": "微任务和宏任务谁先执行？Promise.then 和 setTimeout 的先后顺序是怎样的？", "gold_docs": ["k033"]}
+{"id": "rag-046", "query_type": "confuser", "query": "对外给浏览器前端提供流式接口，选 REST+SSE 还是 gRPC？", "gold_docs": ["k027", "k024"]}
+{"id": "rag-047", "query_type": "confuser", "query": "Python 进程、线程、协程各自适用 I/O 密集还是 CPU 密集任务？", "gold_docs": ["k023", "k036"]}
+{"id": "rag-048", "query_type": "confuser", "query": "HTTPS 握手为什么同时用非对称加密和对称加密？", "gold_docs": ["k026"]}
+{"id": "rag-049", "query_type": "confuser", "query": "除了年包数字，拿到两个 Offer 谈薪和比较时还要重点核对哪些隐性条款？", "gold_docs": ["k006", "k041"]}
+{"id": "rag-050", "query_type": "confuser", "query": "大模型系统设计面试里，文档建索引和在线问答链路怎么分离，怎么控成本防刷？", "gold_docs": ["k040"]}
+{"id": "rag-051", "query_type": "semantic", "query": "别人改了一半还没提交的东西我怎么看不到，而且好多人同时查也不互相堵死？", "gold_docs": ["k017"]}
+{"id": "rag-052", "query_type": "semantic", "query": "什么轻得连内核都不用切就能来回切换，特别适合同时发几千个外部请求的场景？", "gold_docs": ["k036", "k023"]}
+{"id": "rag-053", "query_type": "semantic", "query": "几千条记录的网页滚起来像幻灯片，怎么做到只把屏幕里看得见的那十几行画出来？", "gold_docs": ["k034"]}
+{"id": "rag-054", "query_type": "semantic", "query": "怎么用极少的新增参数把七十亿模型训成自己的风格，一张普通显卡就能跑动？", "gold_docs": ["k015"]}
+{"id": "rag-055", "query_type": "semantic", "query": "不想给每个模型和每个外部工具写一堆重复对接代码，现在行业里统一接法叫什么？", "gold_docs": ["k012"]}
+{"id": "rag-056", "query_type": "semantic", "query": "把一堆旧页面按业务拆成几个独立发布的小网站，拼到一个大壳子里不互相串样式，怎么选？", "gold_docs": ["k035"]}
+{"id": "rag-057", "query_type": "semantic", "query": "给代码打包出来的镜像动辄一两 G 太大了，怎么瘦身到一百来兆还不泄露密码？", "gold_docs": ["k029"]}
+{"id": "rag-058", "query_type": "semantic", "query": "对方挂电话以后，主动挂断这边为什么要傻等一会儿才彻底释放端口？", "gold_docs": ["k005"]}
+{"id": "rag-059", "query_type": "semantic", "query": "消息发过去之后消费端崩溃重启了，怎么保证同一笔扣款不会被重复执行两次？", "gold_docs": ["k025"]}
+{"id": "rag-060", "query_type": "semantic", "query": "建了三个字段的组合条件，为什么跳过第一个字段直接查第二个反而变全扫了？", "gold_docs": ["k016"]}
+{"id": "rag-061", "query_type": "semantic", "query": "一边生成初稿一边让另一个检查者挑刺返工，这种思路适合哪些任务、有什么坑？", "gold_docs": ["k009"]}
+{"id": "rag-062", "query_type": "semantic", "query": "同一批请求进来，把大家都用得到的开头那段记忆存起来复用，是怎么省钱又提速的？", "gold_docs": ["k014"]}
+{"id": "rag-063", "query_type": "semantic", "query": "进新公司前第三方机构都会查哪些东西？简历上稍微润色和造假的界限在哪？", "gold_docs": ["k042"]}
+{"id": "rag-064", "query_type": "semantic", "query": "如果某个接口每秒只允许放行一百次，但又希望偶尔能扛住一小波瞬间冲高，该用哪种算法？", "gold_docs": ["k028"]}
+{"id": "rag-065", "query_type": "semantic", "query": "给对象里动态塞了个新字段进去，老版本框架为什么界面不刷新，新版是怎么解决的？", "gold_docs": ["k004"]}
