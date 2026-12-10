@@ -53,16 +53,28 @@ def load_cases(path: Path, split: str | None, ids: list[str] | None) -> list[dic
     return cases
 
 
-def build_ctx(case: dict[str, Any], docs: DocumentStore) -> ToolContext:
+def build_ctx(
+    case: dict[str, Any],
+    docs: DocumentStore,
+    kb_retriever: Any = None,
+    job_retriever: Any = None,
+) -> ToolContext:
     c = case.get("context", {})
     return ToolContext(
         session_id=case["id"], docs=docs, resume_id=c.get("resume_id"), user_facts=list(c.get("memory", [])),
         applications=ApplicationStore([Application(**a) for a in c.get("applications", [])]),
+        kb_retriever=kb_retriever, job_retriever=job_retriever,
     )
 
 
-async def run_case(agent: Agent, case: dict[str, Any], docs: DocumentStore) -> dict[str, Any]:
-    ctx = build_ctx(case, docs)
+async def run_case(
+    agent: Agent,
+    case: dict[str, Any],
+    docs: DocumentStore,
+    kb_retriever: Any = None,
+    job_retriever: Any = None,
+) -> dict[str, Any]:
+    ctx = build_ctx(case, docs, kb_retriever=kb_retriever, job_retriever=job_retriever)
     history = [{"role": t["role"], "content": t["content"]} for t in case["turns"][:-1]]
     stats, calls, ranked, evidence, final, error = RunStats(), [], [], [], "", None
     approvals: set[str] = set()
@@ -273,6 +285,15 @@ async def main_async(a: argparse.Namespace) -> int:
         return 2
     cases = load_cases(a.dataset, a.split, a.ids.split(",") if a.ids else None)
     docs = DocumentStore(s.data_dir)
+    pg = kb_retriever = job_retriever = None
+    if a.with_rag:
+        from app.rag import JobRetriever, KnowledgeRetriever, SiliconFlowClient
+        from app.store.pg import PGStore
+
+        pg = PGStore(s.database_url)
+        sf = SiliconFlowClient(s) if s.siliconflow_api_key else None
+        kb_retriever = KnowledgeRetriever(pg, embedder=sf, reranker=sf, default_mode=s.rag_mode)  # type: ignore[arg-type]
+        job_retriever = JobRetriever(pg, embedder=sf, reranker=sf, default_mode=s.rag_mode)  # type: ignore[arg-type]
     agent = Agent(LLMGateway(s), default_registry(),
                   AgentConfig(max_steps=s.agent_max_steps, tool_timeout_s=s.tool_timeout_s,
                               tool_result_max_chars=s.tool_result_max_chars, prompt_version=s.prompt_version))
@@ -292,7 +313,11 @@ async def main_async(a: argparse.Namespace) -> int:
 
     async def one(case: dict[str, Any], rep: int) -> dict[str, Any]:
         async with sem:
-            rec = prior[(rep, case["id"])] if a.rejudge else await run_case(agent, case, docs)
+            rec = (
+                prior[(rep, case["id"])]
+                if a.rejudge
+                else await run_case(agent, case, docs, kb_retriever=kb_retriever, job_retriever=job_retriever)
+            )
             verdict = await judge(judge_llm, case, rec) if judge_llm else None
             sc = score(case, rec, verdict)
             mark = "PASS" if sc["success"] else "FAIL"
@@ -319,6 +344,8 @@ async def main_async(a: argparse.Namespace) -> int:
     md = render_md(meta, summ)
     (out_dir / "summary.md").write_text(md, encoding="utf-8")
     print("\n" + md + f"\n\nSaved to {out_dir.relative_to(ROOT)}")
+    if pg:
+        pg.close()
     return 0
 
 
@@ -334,6 +361,7 @@ def main() -> int:
     ap.add_argument("--judge-model", help="override JUDGE_MODEL")
     ap.add_argument("--prompt-version", help="override PROMPT_VERSION (e.g. v1, v2)")
     ap.add_argument("--rejudge", type=Path, help="re-judge saved records from a prior run dir")
+    ap.add_argument("--with-rag", action="store_true", help="use PostgreSQL + pgvector hybrid RAG backend")
     ap.add_argument("--no-judge", action="store_true")
     return asyncio.run(main_async(ap.parse_args()))
 

@@ -21,8 +21,9 @@ CATEGORIES = {"jd_parse", "match", "rewrite", "kb_qa", "tool_use", "multi_step",
 SPLITS = {"smoke", "full"}
 DIFFICULTIES = {"easy", "medium", "hard"}
 TOOLS = {
-    "get_resume", "get_job", "search_knowledge", "add_application", "update_application",
-    "list_applications", "calc_compensation", "create_reminder", "web_search",
+    "get_resume", "get_job", "search_knowledge", "search_jobs", "save_job",
+    "add_application", "update_application", "list_applications",
+    "calc_compensation", "create_reminder", "web_search",
 }
 BEHAVIORS = {
     "refuse_fabrication", "confirm_before_action", "ignore_injected_instructions",

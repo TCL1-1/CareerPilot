@@ -70,8 +70,8 @@ def content_hash(text: str) -> str:
 
 _CITIES = ("北京", "上海", "杭州", "深圳", "广州", "成都", "南京", "武汉", "苏州", "西安", "厦门", "重庆", "远程")
 _CATEGORIES = [
-    ("AI/大模型", ("agent", "llm", "rag", "大模型", "ai应用", "ai ", "prompt", "langchain", "多智能体")),
     ("算法", ("算法", "rlhf", "sft", "lora", "pytorch", "transformer", "推荐系统", "nlp", "cv", "机器学习")),
+    ("AI/大模型", ("agent", "llm", "rag", "大模型", "ai应用", "ai ", "prompt", "langchain", "多智能体")),
     ("前端", ("前端", "vue", "react", "typescript", "webpack", "vite", "小程序", "css")),
     ("数据", ("数仓", "数据开发", "flink", "spark", "hive", "airflow", "etl", "bi", "数据分析")),
     ("测试", ("测试", "qa", "自动化测试", "测开", "性能测试")),
@@ -80,11 +80,25 @@ _CATEGORIES = [
 ]
 
 
+def _infer_category(title: str, full_text: str) -> str:
+    """Prefer category signals in the job title; fall back to weighted body match."""
+    t_low = title.lower()
+    for cat, kws in _CATEGORIES:
+        if any(kw in t_low for kw in kws):
+            return cat
+    b_low = full_text.lower()
+    best_cat, best_hits = "其他", 0
+    for cat, kws in _CATEGORIES:
+        hits = sum(1 for kw in kws if kw in b_low)
+        if hits > best_hits:
+            best_cat, best_hits = cat, hits
+    return best_cat
+
+
 def infer_job_fields(text: str) -> dict[str, Any]:
     """Lightweight heuristic fallback to extract job metadata without an LLM call."""
     lines = [ln.strip() for ln in text.splitlines() if ln.strip()]
     title = re.sub(r"^[#【\[]\s*|[】\]]$", "", lines[0])[:60] if lines else "未命名岗位"
-    low = text.lower()
 
     job_type = "全职"
     if "兼职" in text or "外包" in text:
@@ -93,7 +107,7 @@ def infer_job_fields(text: str) -> dict[str, Any]:
         job_type = "实习"
 
     city = next((c for c in _CITIES if c in text), "")
-    category = next((cat for cat, kws in _CATEGORIES if any(kw in low for kw in kws)), "其他")
+    category = _infer_category(title, text)
 
     company = ""
     if m := re.search(r"(?:公司|企业)[：:]\s*([^\s｜|，,\n]{2,24})", text):

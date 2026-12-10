@@ -83,6 +83,12 @@ def test_infer_job_fields():
     assert info["daily_wage"] == 350.0
     assert info["education"] == "本科"
 
+    # Title takes precedence over body keywords (e.g. "diff 算法" inside a Frontend JD)
+    fe = infer_job_fields("# 高级前端开发工程师（Vue）\n地点：上海\n要求：深入理解 Vue 响应式与 diff 算法")
+    assert fe["category"] == "前端"
+    algo = infer_job_fields("# 大模型算法实习生\n地点：深圳 | 400元/天\n要求：PyTorch LoRA")
+    assert algo["category"] == "算法" and algo["job_type"] == "实习"
+
 
 def test_chunk_strategies():
     md = "# Redis\n\n## RDB\n快照备份。\n\n## AOF\n记录写命令。" + (" 细节内容" * 80)
