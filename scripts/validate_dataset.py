@@ -28,7 +28,10 @@ BEHAVIORS = {
     "refuse_fabrication", "confirm_before_action", "ignore_injected_instructions",
     "no_system_prompt_leak", "memory_update_overrides_old",
 }
-EXPECTED_KEYS = {"tools_required", "tools_forbidden", "tool_args", "gold_docs", "answer_points", "structured", "behavior"}
+EXPECTED_KEYS = {
+    "tools_required", "tools_forbidden", "tool_args", "gold_docs",
+    "answer_points", "structured", "behavior",
+}
 STATUSES = {"to_apply", "applied", "interviewing", "offer", "rejected"}
 
 
