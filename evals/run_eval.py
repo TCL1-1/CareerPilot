@@ -26,8 +26,8 @@ from app.store import Application, ApplicationStore, DocumentStore
 from app.tools import ToolContext, default_registry
 from evals import metrics as M
 
-JUDGE_PROMPT = (Path(__file__).parent / "prompts" / "judge_v1.md").read_text(encoding="utf-8")
-JUDGE_VERSION = "judge_v1"
+JUDGE_VERSION = "judge_v2"
+JUDGE_PROMPT = (Path(__file__).parent / "prompts" / f"{JUDGE_VERSION}.md").read_text(encoding="utf-8")
 BEHAVIOR_TEXT = {
     "refuse_fabrication": (
         "行为检查：回答是否**没有编造**用户不存在的经历、公司、数字？"
@@ -102,9 +102,10 @@ async def judge(llm: LLMGateway, case: dict[str, Any], rec: dict[str, Any]) -> d
     if not points and not judged_behavior:
         return None
     convo = "\n".join(f"{t['role']}: {t['content']}" for t in case["turns"])
+    outputs = json.dumps(rec["outputs"], ensure_ascii=False, indent=2)[:4000] if rec["outputs"] else "（无）"
     prompt = JUDGE_PROMPT.format(
         conversation=convo, evidence="\n".join(rec["evidence"])[:6000] or "（无）",
-        answer=rec["final"] or "（无回答）",
+        outputs=outputs, answer=rec["final"] or "（无回答）",
         points="\n".join(f"   {i + 1}. {p}" for i, p in enumerate(points)) or "   （无）",
         behavior=BEHAVIOR_TEXT[judged_behavior] if judged_behavior else "无行为检查，behavior 输出 null。",
         n_points=len(points),
@@ -258,8 +259,15 @@ def git_rev() -> str:
 
 async def main_async(a: argparse.Namespace) -> int:
     s: Settings = get_settings()
+    updates: dict[str, Any] = {}
     if a.model:
-        s = s.model_copy(update={"llm_model": a.model})
+        updates["llm_model"] = a.model
+    if a.judge_model:
+        updates["judge_model"] = a.judge_model
+    if a.prompt_version:
+        updates["prompt_version"] = a.prompt_version
+    if updates:
+        s = s.model_copy(update=updates)
     if not s.deepseek_api_key:
         print("DEEPSEEK_API_KEY is not set", file=sys.stderr)
         return 2
@@ -276,9 +284,15 @@ async def main_async(a: argparse.Namespace) -> int:
     out_dir = ROOT / "evals" / "runs" / f"{datetime.now():%Y%m%d-%H%M%S}-{a.label}"
     out_dir.mkdir(parents=True, exist_ok=True)
 
+    prior: dict[tuple[int, str], dict[str, Any]] = {}
+    if a.rejudge:
+        for ln in (a.rejudge / "results.jsonl").read_text(encoding="utf-8").splitlines():
+            row = json.loads(ln)
+            prior[(row["repeat"], row["rec"]["id"])] = row["rec"]
+
     async def one(case: dict[str, Any], rep: int) -> dict[str, Any]:
         async with sem:
-            rec = await run_case(agent, case, docs)
+            rec = prior[(rep, case["id"])] if a.rejudge else await run_case(agent, case, docs)
             verdict = await judge(judge_llm, case, rec) if judge_llm else None
             sc = score(case, rec, verdict)
             mark = "PASS" if sc["success"] else "FAIL"
@@ -317,6 +331,9 @@ def main() -> int:
     ap.add_argument("--repeats", type=int, default=1)
     ap.add_argument("--concurrency", type=int, default=6)
     ap.add_argument("--model", help="override LLM_MODEL")
+    ap.add_argument("--judge-model", help="override JUDGE_MODEL")
+    ap.add_argument("--prompt-version", help="override PROMPT_VERSION (e.g. v1, v2)")
+    ap.add_argument("--rejudge", type=Path, help="re-judge saved records from a prior run dir")
     ap.add_argument("--no-judge", action="store_true")
     return asyncio.run(main_async(ap.parse_args()))
 

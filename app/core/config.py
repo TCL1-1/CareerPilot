@@ -28,7 +28,7 @@ class Settings(BaseSettings):
 
     # Stage 1: demo data is read from the eval fixtures (see docs/adr/0007).
     data_dir: Path = ROOT / "evals" / "fixtures"
-    prompt_version: str = "v1"
+    prompt_version: str = "v2"
 
 
 @lru_cache
