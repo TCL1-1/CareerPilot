@@ -7,7 +7,7 @@
 命名寓意：像副驾驶（Copilot）一样，在求职的每个航段给出导航，但方向盘始终在你手里——Agent 不替你编造经历、不擅自执行高风险操作。
 
 > [!NOTE]
-> 项目已完成 **阶段 2：RAG（PostgreSQL + pgvector 混合检索 + Rerank + 简历上传解析 + 多条件岗位匹配）**（消融对比见 [stage-2.md](docs/eval-reports/stage-2.md)）。开发流程遵循 [docs/dev-plan.md](docs/dev-plan.md)，采用**评测驱动开发**。
+> 项目已完成 **阶段 3：记忆与上下文管理（Token 预算 + 工具折叠 + 滑窗增量摘要 + Redis 会话 + PG 长期记忆冲突消解）**（对比数据见 [stage-3.md](docs/eval-reports/stage-3.md)）。开发流程遵循 [docs/dev-plan.md](docs/dev-plan.md)，采用**评测驱动开发**。
 
 ## 核心能力（规划）
 
@@ -34,7 +34,7 @@
 
 ```text
 CareerPilot/
-├── app/             # FastAPI 后端、模型网关、工具注册中心、ReAct 编排、RAG 引擎、PG+pgvector 仓储
+├── app/             # FastAPI 后端、模型网关、工具注册中心、ReAct 编排、RAG、上下文压缩、分层记忆
 ├── web/             # Vue3 + TypeScript + Vite + Pinia + Naive UI 前端（含简历上传与 JD 入库）
 ├── data/            # 知识库语料（42 篇）与仿真岗位池（60 岗位）
 ├── deploy/          # Docker Compose（PostgreSQL 16 + pgvector、Redis）
@@ -77,8 +77,8 @@ uv run python -m evals.run_eval --split smoke --with-rag --label smoke
 | 0 | 需求与设计、评测集 v0 | ✅ | `stage-0` |
 | 1 | MVP 核心循环（网关 / 工具 / ReAct / SSE / Vue UI / 评测器） | ✅ | `stage-1` |
 | 2 | RAG（pgvector + 混合检索 + Rerank + 简历上传 + 多条件岗位匹配） | ✅ | `stage-2` |
-| 3 | 记忆与上下文 | ⏳ | |
-| 4 | 评测与可观测性 | | |
+| 3 | 记忆与上下文（工具折叠 / 滑窗摘要 / Redis 会话 / PG 长期记忆） | ✅ | `stage-3` |
+| 4 | 评测与可观测性 | ⏳ | |
 | 5 | 高级能力 | | |
 | 6 | 工程化与安全 | | |
 | 7 | 部署上线 | | |

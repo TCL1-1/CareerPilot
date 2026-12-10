@@ -270,4 +270,5 @@ flowchart LR
 - 阶段 0 产出（`stage-0`）：[requirements.md](requirements.md)、[architecture.md](architecture.md)、[evaluation.md](evaluation.md)、[ADR 0001-0005](adr/)、[阶段 0 评测报告](eval-reports/stage-0.md)。
 - 阶段 1 产出（`stage-1`）：模型网关、工具注册中心、ReAct 循环、FastAPI + SSE、Vue3 前端、评测执行器、[ADR 0006-0008](adr/)、[阶段 1 评测报告](eval-reports/stage-1.md)。
 - 阶段 2 产出（`stage-2`）：PostgreSQL + pgvector、Redis、文档解析与脱敏、混合检索（BM25 + 向量 + RRF）+ Rerank + Query 改写、增量索引、简历上传与多条件岗位匹配（`search_jobs`/`save_job`）、[ADR 0009-0010](adr/)、[阶段 2 评测报告](eval-reports/stage-2.md)。
-- 下一步：阶段 3 记忆与上下文管理（Token 预算、滑动窗口 + 摘要压缩、长期记忆抽取/合并/冲突消解）。
+- 阶段 3 产出（`stage-3`）：Token 预算与原子轮上下文压缩（长对话实测降 57.1% 输入 Token、100% 关键事实召回）、Redis 短期会话、PostgreSQL + pgvector 长期记忆（异步抽取 / 冲突消解 / 遗忘）、记忆档案 UI、[ADR 0011-0012](adr/)、[阶段 3 评测报告](eval-reports/stage-3.md)。
+- 下一步：阶段 4 评测与可观测性（Langfuse / Trace 埋点、成本估算、RAG 忠实度指标与评测对比 CLI）。
