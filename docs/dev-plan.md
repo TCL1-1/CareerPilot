@@ -269,4 +269,5 @@ flowchart LR
 - 方向已确定：求职助手 Agent **CareerPilot**（见 [ADR-0001](adr/0001-product-and-naming.md)）。
 - 阶段 0 产出（`stage-0`）：[requirements.md](requirements.md)、[architecture.md](architecture.md)、[evaluation.md](evaluation.md)、[ADR 0001-0005](adr/)、[阶段 0 评测报告](eval-reports/stage-0.md)。
 - 阶段 1 产出（`stage-1`）：模型网关、工具注册中心、ReAct 循环、FastAPI + SSE、Vue3 前端、评测执行器、[ADR 0006-0008](adr/)、[阶段 1 评测报告](eval-reports/stage-1.md)。
-- 下一步：阶段 2 RAG（PostgreSQL + pgvector + 扩充语料与评测集 v1 + 混合检索 + Rerank + 基线对比）。
+- 阶段 2 产出（`stage-2`）：PostgreSQL + pgvector、Redis、文档解析与脱敏、混合检索（BM25 + 向量 + RRF）+ Rerank + Query 改写、增量索引、简历上传与多条件岗位匹配（`search_jobs`/`save_job`）、[ADR 0009-0010](adr/)、[阶段 2 评测报告](eval-reports/stage-2.md)。
+- 下一步：阶段 3 记忆与上下文管理（Token 预算、滑动窗口 + 摘要压缩、长期记忆抽取/合并/冲突消解）。

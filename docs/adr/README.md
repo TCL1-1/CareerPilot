@@ -12,5 +12,7 @@
 | [0006](0006-structured-output-tools.md) | 用「输出工具」承载结构化结果 | Accepted | 1 |
 | [0007](0007-stage1-storage-boundary.md) | 阶段 1 使用内存/文件存储，通过仓储接口隔离 | Accepted | 1 |
 | [0008](0008-model-selection.md) | 阶段 1 模型选型（主力模型、降级模型与裁判模型） | Accepted | 1 |
+| [0009](0009-rag-architecture.md) | RAG 链路选型（切块、混合检索、Rerank、Query 改写与增量索引） | Accepted | 2 |
+| [0010](0010-resume-upload-and-job-search.md) | 合规岗位数据方案与多条件前置过滤混合检索 | Accepted | 2 |
 
 模板见 [template.md](template.md)。
