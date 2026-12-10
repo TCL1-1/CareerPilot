@@ -81,3 +81,21 @@ CREATE TABLE IF NOT EXISTS reminders (
     due TEXT NOT NULL,
     created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
+
+-- Stage 3: Long-term memory (semantic / episodic / preference) with conflict superseding
+CREATE TABLE IF NOT EXISTS memories (
+    id BIGSERIAL PRIMARY KEY,
+    user_id TEXT NOT NULL DEFAULT 'default',
+    mem_type TEXT NOT NULL DEFAULT 'preference', -- preference | profile | episodic
+    key_topic TEXT NOT NULL DEFAULT '',
+    content TEXT NOT NULL,
+    importance REAL NOT NULL DEFAULT 0.7,
+    status TEXT NOT NULL DEFAULT 'active',       -- active | superseded | archived
+    embedding vector(1024),
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    last_accessed_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE INDEX IF NOT EXISTS idx_memories_user_status ON memories (user_id, status);
+CREATE INDEX IF NOT EXISTS idx_memories_embedding_hnsw ON memories USING hnsw (embedding vector_cosine_ops);

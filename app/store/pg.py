@@ -9,6 +9,7 @@ from pgvector.psycopg import register_vector
 from psycopg.rows import dict_row
 from psycopg_pool import ConnectionPool
 
+from app.memory.long_term import MemoryRecord
 from app.rag.chunker import Chunk
 from app.rag.job_search import JobFilter, JobRecord
 from app.rag.parser import content_hash
@@ -302,3 +303,81 @@ class PGStore:
             conn.execute("INSERT INTO reminders (session_id, title, due) VALUES (%s, %s, %s)",
                          (session_id, r.title, r.due))
         return r
+
+    # ------------------------------------------------------------------ Long-term Memories (Stage 3)
+    @staticmethod
+    def _row_to_memory(r: dict[str, Any]) -> MemoryRecord:
+        return MemoryRecord(
+            id=int(r["id"]), user_id=r["user_id"], mem_type=r["mem_type"], key_topic=r["key_topic"],
+            content=r["content"], importance=float(r["importance"]), status=r["status"],
+            created_at=r["created_at"], updated_at=r["updated_at"], last_accessed_at=r["last_accessed_at"],
+        )
+
+    def list_memories(self, user_id: str, status: str = "active") -> list[MemoryRecord]:
+        with self.pool.connection() as conn:
+            if status == "all":
+                rows = conn.execute(
+                    "SELECT id, user_id, mem_type, key_topic, content, importance, status, "
+                    "created_at, updated_at, last_accessed_at FROM memories WHERE user_id = %s "
+                    "ORDER BY importance DESC, id DESC",
+                    (user_id,),
+                ).fetchall()
+            else:
+                rows = conn.execute(
+                    "SELECT id, user_id, mem_type, key_topic, content, importance, status, "
+                    "created_at, updated_at, last_accessed_at FROM memories WHERE user_id = %s AND status = %s "
+                    "ORDER BY importance DESC, id DESC",
+                    (user_id, status),
+                ).fetchall()
+            return [self._row_to_memory(r) for r in rows]
+
+    def add_memory(self, rec: MemoryRecord) -> MemoryRecord:
+        with self.pool.connection() as conn:
+            r = conn.execute(
+                """
+                INSERT INTO memories (user_id, mem_type, key_topic, content, importance, status, embedding)
+                VALUES (%s, %s, %s, %s, %s, %s, %s)
+                RETURNING id, user_id, mem_type, key_topic, content, importance, status,
+                          created_at, updated_at, last_accessed_at
+                """,
+                (rec.user_id, rec.mem_type, rec.key_topic, rec.content, rec.importance, rec.status, rec.embedding),
+            ).fetchone()
+            assert r is not None
+            return self._row_to_memory(r)
+
+    def supersede_memory(self, mem_id: int) -> None:
+        with self.pool.connection() as conn:
+            conn.execute("UPDATE memories SET status = 'superseded', updated_at = NOW() WHERE id = %s", (mem_id,))
+
+    def archive_memory(self, mem_id: int) -> None:
+        with self.pool.connection() as conn:
+            conn.execute("UPDATE memories SET status = 'archived', updated_at = NOW() WHERE id = %s", (mem_id,))
+
+    def delete_memory(self, mem_id: int) -> bool:
+        with self.pool.connection() as conn:
+            cur = conn.execute("DELETE FROM memories WHERE id = %s", (mem_id,))
+            return cur.rowcount > 0
+
+    def touch_memories(self, mem_ids: list[int]) -> None:
+        if not mem_ids:
+            return
+        with self.pool.connection() as conn:
+            conn.execute("UPDATE memories SET last_accessed_at = NOW() WHERE id = ANY(%s)", (mem_ids,))
+
+    def vector_search_memories(
+        self, user_id: str, query_vec: list[float], top_k: int
+    ) -> list[tuple[MemoryRecord, float]]:
+        with self.pool.connection() as conn:
+            rows = conn.execute(
+                """
+                SELECT id, user_id, mem_type, key_topic, content, importance, status,
+                       created_at, updated_at, last_accessed_at,
+                       1 - (embedding <=> %s::vector) AS similarity
+                FROM memories
+                WHERE user_id = %s AND status = 'active' AND embedding IS NOT NULL
+                ORDER BY embedding <=> %s::vector
+                LIMIT %s
+                """,
+                (query_vec, user_id, query_vec, top_k),
+            ).fetchall()
+            return [(self._row_to_memory(r), float(r["similarity"])) for r in rows]

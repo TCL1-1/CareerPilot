@@ -40,6 +40,14 @@ class Settings(BaseSettings):
     rag_chunk_strategy: str = "markdown"  # markdown | fixed
     rag_query_rewrite: bool = False
 
+    # Stage 3: Context & Memory management
+    context_max_tokens: int = 6000
+    context_recent_turns: int = 4
+    context_fold_old_tools: bool = True
+    context_enable_summary: bool = True
+    memory_recall_top_k: int = 6
+    session_ttl_s: int = 86400 * 7
+
     # Fixture/seed directories
     data_dir: Path = ROOT / "evals" / "fixtures"
     kb_dir: Path = ROOT / "data" / "kb"
