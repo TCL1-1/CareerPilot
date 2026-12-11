@@ -1,10 +1,11 @@
-"""FastAPI app: SSE chat, resume upload, job import, Redis sessions, context compression & long-term memory."""
+"""FastAPI app: SSE chat, HITL resume, MCP tools, orchestration modes, RAG, memory & tracing."""
 from __future__ import annotations
 
 import asyncio
 import json
 import logging
 import uuid
+from contextlib import asynccontextmanager
 from dataclasses import asdict
 from typing import Any, Literal
 
@@ -12,9 +13,20 @@ from fastapi import FastAPI, File, Form, HTTPException, UploadFile
 from pydantic import BaseModel, Field
 from sse_starlette.sse import EventSourceResponse
 
-from app.agent import Agent, AgentConfig, RunStats
+from app.agent import (
+    Agent,
+    AgentConfig,
+    CheckpointStore,
+    GroundingReflector,
+    InMemoryCheckpointStore,
+    LangGraphAgent,
+    PlanAndExecuteAgent,
+    RedisCheckpointStore,
+    RunStats,
+    SupervisorAgent,
+)
 from app.context import ContextBudget, ContextManager
-from app.core.config import get_settings
+from app.core.config import ROOT, get_settings
 from app.llm import LLMGateway
 from app.memory import (
     InMemoryMemoryBackend,
@@ -51,9 +63,17 @@ from app.rag import (
 from app.rag.indexer import load_all_jobs, load_kb_documents
 from app.rag.retriever import IndexedChunk
 from app.store import ApplicationStore, Document, DocumentStore, ReminderStore
-from app.tools import ToolContext, default_registry
+from app.tools import (
+    MCPStdioClient,
+    ToolContext,
+    default_career_mcp_command,
+    default_registry,
+    mount_mcp_server,
+)
 
 log = logging.getLogger(__name__)
+
+AgentMode = Literal["react", "auto", "plan", "supervisor", "langgraph"]
 
 
 class ChatRequest(BaseModel):
@@ -61,6 +81,15 @@ class ChatRequest(BaseModel):
     session_id: str | None = None
     user_id: str = "default"
     resume_id: str | None = None
+    mode: AgentMode | None = None
+
+
+class ResumeRequest(BaseModel):
+    checkpoint_id: str = Field(min_length=1)
+    session_id: str | None = None
+    approved: bool = True
+    reason: str | None = None
+    edited_arguments: dict[str, Any] | None = None
 
 
 class ImportJobRequest(BaseModel):
@@ -82,9 +111,29 @@ def _build_in_memory_kb(kb_dirs) -> InMemoryChunkBackend:
 
 def create_app() -> FastAPI:
     s = get_settings()
-    app = FastAPI(title="CareerPilot API", version="0.3.0")
     docs = DocumentStore(s.data_dir)
     llm = LLMGateway(s)
+    registry = default_registry()
+    mcp_client: MCPStdioClient | None = None
+
+    @asynccontextmanager
+    async def lifespan(_app: FastAPI):
+        nonlocal mcp_client
+        if s.mcp_enabled:
+            try:
+                mcp_client = MCPStdioClient(default_career_mcp_command(ROOT))
+                mounted = await mount_mcp_server(registry, mcp_client)
+                log.info("Mounted MCP tools: %s", mounted)
+            except Exception as e:  # noqa: BLE001
+                log.warning("MCP server startup failed (%s); continuing with built-in tools only", e)
+                mcp_client = None
+        try:
+            yield
+        finally:
+            if mcp_client is not None:
+                await mcp_client.close()
+
+    app = FastAPI(title="CareerPilot API", version="0.5.0", lifespan=lifespan)
 
     # PostgreSQL + pgvector
     pg = None
@@ -97,19 +146,23 @@ def create_app() -> FastAPI:
         except Exception as e:  # noqa: BLE001
             log.warning("PostgreSQL unavailable (%s); running in in-memory mode", e)
 
-    # Redis short-term session store (falls back to in-memory)
+    # Redis short-term session & HITL checkpoint stores (fall back to in-memory)
     session_store: SessionStore
+    checkpoint_store: CheckpointStore
     session_backend_name = "memory"
     if s.redis_url:
         try:
             session_store = RedisSessionStore(s.redis_url, ttl_s=s.session_ttl_s)
+            checkpoint_store = RedisCheckpointStore(s.redis_url, ttl_s=s.checkpoint_ttl_s)
             session_backend_name = "redis"
-            log.info("Connected to Redis session store")
+            log.info("Connected to Redis session & checkpoint store")
         except Exception as e:  # noqa: BLE001
-            log.warning("Redis unavailable (%s); using in-memory session store", e)
+            log.warning("Redis unavailable (%s); using in-memory session & checkpoint store", e)
             session_store = InMemorySessionStore()
+            checkpoint_store = InMemoryCheckpointStore()
     else:
         session_store = InMemorySessionStore()
+        checkpoint_store = InMemoryCheckpointStore()
 
     sf = SiliconFlowClient(s) if s.siliconflow_api_key else None
     kb_backend = pg if pg is not None else _build_in_memory_kb([s.data_dir / "kb", s.kb_dir])
@@ -145,16 +198,49 @@ def create_app() -> FastAPI:
         log.info("Langfuse Cloud tracing enabled (%s)", s.langfuse_host)
     tracer = Tracer(sinks)
 
-    agent = Agent(
-        llm,
-        default_registry(),
-        AgentConfig(max_steps=s.agent_max_steps, tool_timeout_s=s.tool_timeout_s,
-                    tool_result_max_chars=s.tool_result_max_chars, prompt_version=s.prompt_version),
-        context_manager=context_mgr,
+    # Stage 5: Orchestrators (ReAct + HITL + Reflection, Plan-and-Execute, Supervisor, LangGraph)
+    agent_cfg = AgentConfig(
+        max_steps=s.agent_max_steps,
+        tool_timeout_s=s.tool_timeout_s,
+        tool_result_max_chars=s.tool_result_max_chars,
+        prompt_version=s.prompt_version,
+        enable_hitl=s.agent_enable_hitl,
+        enable_reflection=s.agent_enable_reflection,
     )
+    reflector = GroundingReflector(llm)
+    base_agent = Agent(
+        llm, registry, agent_cfg,
+        context_manager=context_mgr,
+        checkpoint_store=checkpoint_store,
+        reflector=reflector,
+    )
+    engines: dict[str, Any] = {
+        "react": base_agent,
+        "auto": PlanAndExecuteAgent(llm, base_agent, auto_only=True),
+        "plan": PlanAndExecuteAgent(llm, base_agent, auto_only=False),
+        "supervisor": SupervisorAgent(llm, base_agent),
+        "langgraph": LangGraphAgent(llm, registry, agent_cfg, context_manager=context_mgr),
+    }
+    checkpoint_engines: dict[str, str] = {}
+
     in_mem_apps: dict[str, ApplicationStore] = {}
     in_mem_rems: dict[str, ReminderStore] = {}
     bg_tasks: set[asyncio.Task[Any]] = set()
+
+    def _build_ctx(sid: str, sess: SessionData, recalled_facts: list[str]) -> ToolContext:
+        return ToolContext(
+            session_id=sid,
+            docs=docs,
+            applications=in_mem_apps.setdefault(sid, ApplicationStore()),
+            reminders=in_mem_rems.setdefault(sid, ReminderStore()),
+            resume_id=sess.resume_id,
+            user_facts=recalled_facts,
+            kb_retriever=kb_retriever,
+            job_retriever=job_retriever,
+            job_store=job_store,
+            pg=pg,
+            embedder=sf,
+        )
 
     @app.get("/api/health")
     def health() -> dict[str, Any]:
@@ -162,6 +248,10 @@ def create_app() -> FastAPI:
             "status": "ok",
             "model": s.llm_model,
             "prompt_version": s.prompt_version,
+            "agent_mode": s.agent_mode,
+            "hitl_enabled": s.agent_enable_hitl,
+            "reflection_enabled": s.agent_enable_reflection,
+            "mcp_tools": registry.names_by_source("mcp"),
             "storage": "postgres" if pg else "memory",
             "session_store": session_backend_name,
             "rag_mode": s.rag_mode if sf else "bm25",
@@ -283,12 +373,22 @@ def create_app() -> FastAPI:
             raise HTTPException(404, "session not found")
         return [asdict(a) for a in in_mem_apps[session_id].items]
 
+    @app.get("/api/sessions/{session_id}/reminders")
+    def reminders(session_id: str) -> list[dict[str, Any]]:
+        if pg:
+            return [asdict(r) for r in pg.list_reminders(session_id)] if hasattr(pg, "list_reminders") else []
+        if session_id not in in_mem_rems:
+            return []
+        return [asdict(r) for r in in_mem_rems[session_id].items]
+
     @app.post("/api/chat")
     async def chat(req: ChatRequest) -> EventSourceResponse:
         sid = req.session_id or uuid.uuid4().hex
         sess = session_store.get(sid) or SessionData(session_id=sid, user_id=req.user_id)
         if req.resume_id:
             sess.resume_id = req.resume_id
+        mode = req.mode or s.agent_mode
+        engine = engines.get(mode, base_agent)
 
         trace_ctx = TraceContext(
             sid, req.message, user_id=sess.user_id, model=s.llm_model, prompt_version=s.prompt_version
@@ -298,19 +398,7 @@ def create_app() -> FastAPI:
             sp.meta["recalled_count"] = len(recalled)
             sp.output_preview = " | ".join(m.content for m in recalled)[:300]
 
-        ctx = ToolContext(
-            session_id=sid,
-            docs=docs,
-            applications=in_mem_apps.setdefault(sid, ApplicationStore()),
-            reminders=in_mem_rems.setdefault(sid, ReminderStore()),
-            resume_id=sess.resume_id,
-            user_facts=[m.content for m in recalled],
-            kb_retriever=kb_retriever,
-            job_retriever=job_retriever,
-            job_store=job_store,
-            pg=pg,
-            embedder=sf,
-        )
+        ctx = _build_ctx(sid, sess, [m.content for m in recalled])
 
         async def _post_turn_bg(uid: str, u_msg: str, a_msg: str, rec) -> None:
             try:
@@ -324,11 +412,11 @@ def create_app() -> FastAPI:
             await tracer.emit(rec)
 
         async def events():
-            yield {"event": "session", "data": json.dumps({"session_id": sid})}
+            yield {"event": "session", "data": json.dumps({"session_id": sid, "mode": mode})}
             stats = RunStats()
             final_text = ""
             err_msg: str | None = None
-            async for ev in agent.run(
+            async for ev in engine.run(
                 sess.history, req.message, ctx, stats, context_state=sess.context_state, trace=trace_ctx
             ):
                 if ev.type == "final":
@@ -337,10 +425,15 @@ def create_app() -> FastAPI:
                     err_msg = str(ev.data.get("message", ""))
                 yield {"event": ev.type, "data": json.dumps(ev.data, ensure_ascii=False, default=str)}
 
+            if stats.paused_checkpoint is not None:
+                checkpoint_store.save(stats.paused_checkpoint)
+                checkpoint_engines[stats.paused_checkpoint.checkpoint_id] = mode
+
             session_store.save(sess)
+            trace_status = "error" if err_msg else ("paused" if stats.paused_checkpoint else "ok")
             trace_rec = trace_ctx.finalize(
                 final_answer=final_text,
-                status="error" if err_msg else "ok",
+                status=trace_status,
                 error=err_msg,
                 steps=stats.steps,
                 prompt_tokens=stats.usage.prompt_tokens,
@@ -350,15 +443,18 @@ def create_app() -> FastAPI:
                 saved_tokens=stats.context.saved_tokens,
                 first_token_ms=stats.first_token_ms,
             )
-            # Save locally right away so clicking the trace badge in UI works immediately;
-            # background task runs memory extraction and ships the full trace to Langfuse.
             trace_store.save_trace(trace_rec)
-            task = asyncio.create_task(_post_turn_bg(sess.user_id, req.message, final_text, trace_rec))
+            task = asyncio.create_task(_post_turn_bg(
+                sess.user_id, req.message, "" if stats.paused_checkpoint else final_text, trace_rec
+            ))
             bg_tasks.add(task)
             task.add_done_callback(bg_tasks.discard)
 
             yield {"event": "done", "data": json.dumps({
                 "trace_id": trace_rec.trace_id,
+                "mode": mode,
+                "paused": stats.paused_checkpoint is not None,
+                "checkpoint_id": stats.paused_checkpoint.checkpoint_id if stats.paused_checkpoint else None,
                 "steps": stats.steps,
                 "latency_ms": round(stats.latency_ms),
                 "first_token_ms": round(stats.first_token_ms) if stats.first_token_ms else None,
@@ -366,6 +462,98 @@ def create_app() -> FastAPI:
                 "saved_tokens": stats.context.saved_tokens,
                 "folded_tools": stats.context.folded_tool_msgs,
                 "summarized_turns": stats.context.summarized_turns,
+                "cost_cny": trace_rec.cost_cny,
+            })}
+
+        return EventSourceResponse(events(), ping=15)
+
+    @app.post("/api/chat/resume")
+    async def resume_chat(req: ResumeRequest) -> EventSourceResponse:
+        cp = checkpoint_store.get(req.checkpoint_id)
+        if cp is None:
+            raise HTTPException(404, "checkpoint not found or expired")
+        sid = req.session_id or cp.session_id
+        sess = session_store.get(sid) or SessionData(session_id=sid, user_id=cp.user_id, resume_id=cp.resume_id)
+        if not sess.history:
+            sess.history = list(cp.history)
+        mode = checkpoint_engines.pop(cp.checkpoint_id, "react")
+        engine = engines.get(mode, base_agent)
+
+        action_label = "approve" if req.approved else "reject"
+        trace_ctx = TraceContext(
+            sid, f"[HITL:{action_label}] {cp.user_message}",
+            user_id=sess.user_id, model=s.llm_model, prompt_version=s.prompt_version,
+        )
+        recalled = await memory_mgr.recall(sess.user_id, cp.user_message, top_k=s.memory_recall_top_k)
+        ctx = _build_ctx(sid, sess, [m.content for m in recalled])
+
+        async def _post_resume_bg(uid: str, u_msg: str, a_msg: str, rec) -> None:
+            try:
+                if a_msg:
+                    with trace_ctx.span("memory.consolidate", "memory") as sp:
+                        ops = await memory_mgr.extract_and_consolidate(uid, u_msg, a_msg)
+                        sp.meta["ops"] = [o.get("op") for o in ops]
+                    rec.spans = list(trace_ctx.spans)
+            except Exception as e:  # noqa: BLE001
+                log.warning("async memory extraction failed: %s", e)
+            await tracer.emit(rec)
+
+        async def events():
+            yield {"event": "session", "data": json.dumps({"session_id": sid, "resumed": True})}
+            stats = RunStats()
+            final_text = ""
+            err_msg: str | None = None
+            resume_kwargs: dict[str, Any] = {
+                "approved": req.approved,
+                "reason": req.reason,
+                "stats": stats,
+                "context_state": sess.context_state,
+                "trace": trace_ctx,
+            }
+            if mode != "langgraph":
+                resume_kwargs["edited_arguments"] = req.edited_arguments
+            async for ev in engine.resume(cp, sess.history, ctx, **resume_kwargs):
+                if ev.type == "final":
+                    final_text = str(ev.data.get("content", ""))
+                elif ev.type == "error":
+                    err_msg = str(ev.data.get("message", ""))
+                yield {"event": ev.type, "data": json.dumps(ev.data, ensure_ascii=False, default=str)}
+
+            if stats.paused_checkpoint is not None:
+                checkpoint_store.save(stats.paused_checkpoint)
+                checkpoint_engines[stats.paused_checkpoint.checkpoint_id] = mode
+            else:
+                checkpoint_store.delete(cp.checkpoint_id)
+
+            session_store.save(sess)
+            trace_rec = trace_ctx.finalize(
+                final_answer=final_text,
+                status="error" if err_msg else ("paused" if stats.paused_checkpoint else "ok"),
+                error=err_msg,
+                steps=stats.steps,
+                prompt_tokens=stats.usage.prompt_tokens,
+                completion_tokens=stats.usage.completion_tokens,
+                reasoning_tokens=stats.usage.reasoning_tokens,
+                cache_hit_tokens=stats.usage.cache_hit_tokens,
+                saved_tokens=stats.context.saved_tokens,
+                first_token_ms=stats.first_token_ms,
+            )
+            trace_store.save_trace(trace_rec)
+            task = asyncio.create_task(_post_resume_bg(
+                sess.user_id, cp.user_message, "" if stats.paused_checkpoint else final_text, trace_rec
+            ))
+            bg_tasks.add(task)
+            task.add_done_callback(bg_tasks.discard)
+
+            yield {"event": "done", "data": json.dumps({
+                "trace_id": trace_rec.trace_id,
+                "mode": mode,
+                "paused": stats.paused_checkpoint is not None,
+                "checkpoint_id": stats.paused_checkpoint.checkpoint_id if stats.paused_checkpoint else None,
+                "steps": stats.steps,
+                "latency_ms": round(stats.latency_ms),
+                "first_token_ms": round(stats.first_token_ms) if stats.first_token_ms else None,
+                "tokens": stats.usage.total_tokens,
                 "cost_cny": trace_rec.cost_cny,
             })}
 

@@ -1,3 +1,5 @@
+export type AgentMode = 'react' | 'auto' | 'plan' | 'supervisor' | 'langgraph'
+
 export interface ToolStep {
   id: string
   name: string
@@ -13,15 +15,58 @@ export interface StructuredOutput {
   data: Record<string, unknown>
 }
 
+export interface PendingApproval {
+  checkpoint_id: string
+  tool_call_id: string
+  name: string
+  arguments: unknown
+  pending_calls: { id: string; name: string; arguments: unknown }[]
+  resolved?: 'approved' | 'rejected'
+}
+
+export interface PlanStepItem {
+  id: number
+  title: string
+  tools: string[]
+  status: 'pending' | 'running' | 'done'
+}
+
+export interface ExecutionPlan {
+  goal: string
+  steps: PlanStepItem[]
+}
+
+export interface HandoffItem {
+  from: string
+  to: string
+  title?: string
+  task: string
+  parallel?: boolean
+  reason?: string
+}
+
+export interface ReflectionInfo {
+  grounded: boolean
+  issues: string[]
+  revised: boolean
+}
+
 export interface ChatMessage {
   role: 'user' | 'assistant'
   content: string
   steps: ToolStep[]
   outputs: StructuredOutput[]
+  approval?: PendingApproval | null
+  plan?: ExecutionPlan | null
+  handoffs?: HandoffItem[]
+  reflection?: ReflectionInfo | null
   pending?: boolean
   error?: string
   meta?: {
     trace_id?: string
+    mode?: string
+    paused?: boolean
+    checkpoint_id?: string | null
     steps: number
     latency_ms: number
     first_token_ms: number | null

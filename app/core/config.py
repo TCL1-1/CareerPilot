@@ -53,11 +53,18 @@ class Settings(BaseSettings):
     langfuse_secret_key: str = ""
     langfuse_host: str = "https://cloud.langfuse.com"
 
+    # Stage 5: Advanced Agent (HITL, Reflection, Orchestration Mode, MCP)
+    agent_mode: str = "react"  # react | auto | plan | supervisor | langgraph
+    agent_enable_hitl: bool = True
+    agent_enable_reflection: bool = False
+    checkpoint_ttl_s: int = 3600
+    mcp_enabled: bool = True
+
     # Fixture/seed directories
     data_dir: Path = ROOT / "evals" / "fixtures"
     kb_dir: Path = ROOT / "data" / "kb"
     seed_jobs_path: Path = ROOT / "data" / "seed_jobs.json"
-    prompt_version: str = "v3"
+    prompt_version: str = "v4"
 
 
 @lru_cache

@@ -18,6 +18,14 @@ const scroller = ref<HTMLElement | null>(null)
 const resumes = ref<{ label: string; value: string }[]>([])
 const notice = ref<{ type: 'success' | 'error'; text: string } | null>(null)
 
+const modeOpts = [
+  { label: 'ReAct (默认)', value: 'react' },
+  { label: 'Auto Plan', value: 'auto' },
+  { label: 'Plan-Execute', value: 'plan' },
+  { label: '多智能体 Supervisor', value: 'supervisor' },
+  { label: 'LangGraph 对照', value: 'langgraph' },
+]
+
 // Resume upload modal
 const showUpload = ref(false)
 const maskPii = ref(true)
@@ -59,6 +67,7 @@ async function removeMemory(id: number) {
   await fetch(`/api/memories/${id}`, { method: 'DELETE' })
   memories.value = memories.value.filter((m) => m.id !== id)
 }
+
 const jobTypeOpts = [
   { label: '自动识别', value: null as any },
   { label: '全职', value: '全职' },
@@ -68,8 +77,8 @@ const jobTypeOpts = [
 
 const examples = [
   '结合我的简历，帮我找杭州的 AI 实习岗位并排序',
-  '帮我找远程兼职的 AI 或后端岗位',
-  '解析一下 jd001',
+  '杭州月薪 25k 15薪，算下税后到手和双边公积金总包',
+  '提醒我 2026-12-15 下午 3 点参加北辰数据的二面',
   '线上缓存大面积同时失效把数据库打崩了怎么防？',
 ]
 
@@ -80,7 +89,7 @@ async function loadResumes() {
 
 onMounted(loadResumes)
 
-watch(() => chat.messages.map((m) => m.content.length + m.steps.length).join(), async () => {
+watch(() => chat.messages.map((m) => m.content.length + m.steps.length + (m.approval ? 1 : 0)).join(), async () => {
   await nextTick()
   scroller.value?.scrollTo({ top: scroller.value.scrollHeight })
 })
@@ -158,9 +167,10 @@ async function onImportJd() {
         <span class="logo">&gt;_ CareerPilot</span>
         <span class="sub">your AI copilot for the job hunt</span>
         <div class="spacer" />
-        <n-select v-model:value="chat.resumeId" :options="resumes" size="small" style="width: 190px" placeholder="选择简历" />
+        <n-select v-model:value="chat.mode" :options="modeOpts" size="small" style="width: 155px" />
+        <n-select v-model:value="chat.resumeId" :options="resumes" size="small" style="width: 170px" placeholder="选择简历" />
         <n-button size="small" secondary @click="showUpload = true">上传简历</n-button>
-        <n-button size="small" secondary @click="showImportJd = true">粘贴 JD 入库</n-button>
+        <n-button size="small" secondary @click="showImportJd = true">粘贴 JD</n-button>
         <n-button size="small" secondary @click="openMemories">记忆档案</n-button>
         <n-button size="small" secondary @click="openTrace()">可观测面板</n-button>
         <n-button size="small" quaternary @click="chat.reset()">新会话</n-button>
@@ -172,18 +182,61 @@ async function onImportJd() {
         </n-alert>
         <div ref="scroller" class="scroller">
           <div v-if="!chat.messages.length" class="empty">
-            <p>试试这些（支持上传 PDF/DOCX/MD 简历 &amp; 按实习/全职/兼职、城市筛选匹配）：</p>
+            <p>试试这些（支持 HITL 确认、MCP 税后薪资计算、Plan-Execute 与多智能体协作）：</p>
             <n-button v-for="q in examples" :key="q" size="small" secondary class="ex" @click="submit(q)">{{ q }}</n-button>
           </div>
           <div v-for="(m, i) in chat.messages" :key="i" :class="['msg', m.role]">
             <template v-if="m.role === 'user'"><div class="bubble">{{ m.content }}</div></template>
             <template v-else>
+              <div v-if="m.plan" class="plan-box">
+                <div class="plan-title">执行计划：{{ m.plan.goal }}</div>
+                <div class="plan-steps">
+                  <n-tag v-for="st in m.plan.steps" :key="st.id" size="small"
+                         :type="st.status === 'done' ? 'success' : st.status === 'running' ? 'info' : 'default'">
+                    {{ st.id }}. {{ st.title }}
+                  </n-tag>
+                </div>
+              </div>
+
+              <div v-if="m.handoffs?.length" class="handoff-row">
+                <n-tag v-for="(h, idx) in m.handoffs" :key="idx" size="small" type="info" round>
+                  Supervisor → {{ h.title || h.to }}{{ h.parallel ? ' (并行)' : '' }}
+                </n-tag>
+              </div>
+
               <tool-steps v-if="m.steps.length" :steps="m.steps" />
+
+              <div v-if="m.approval" class="approval-card">
+                <div class="approval-head">
+                  <n-tag size="small" type="warning">需要人工确认 (HITL)</n-tag>
+                  <span class="approval-tool">{{ m.approval.name }}</span>
+                  <n-tag v-if="m.approval.resolved === 'approved'" size="small" type="success">已确认执行</n-tag>
+                  <n-tag v-else-if="m.approval.resolved === 'rejected'" size="small" type="error">已拒绝</n-tag>
+                </div>
+                <pre class="approval-args">{{ JSON.stringify(m.approval.arguments, null, 2) }}</pre>
+                <n-space v-if="!m.approval.resolved" size="small">
+                  <n-button size="small" type="primary" :disabled="chat.busy" @click="chat.resumeApproval(m, true)">
+                    确认执行
+                  </n-button>
+                  <n-button size="small" type="error" secondary :disabled="chat.busy" @click="chat.resumeApproval(m, false, '用户取消了该操作')">
+                    拒绝取消
+                  </n-button>
+                </n-space>
+              </div>
+
               <output-card v-for="(o, j) in m.outputs" :key="j" :output="o" @ask="submit($event)" />
               <div v-if="m.content" class="md" v-html="md.render(m.content)" />
               <n-spin v-if="m.pending && !m.content" size="small" />
               <n-alert v-if="m.error" type="error" :bordered="false">{{ m.error }}</n-alert>
+
+              <div v-if="m.reflection" class="reflect-row">
+                <n-tag size="tiny" :type="m.reflection.revised ? 'warning' : 'success'">
+                  {{ m.reflection.revised ? `Reflection 自检修正了 ${m.reflection.issues.length} 处外推` : 'Reflection 忠实度自检通过' }}
+                </n-tag>
+              </div>
+
               <div v-if="m.meta" class="meta">
+                <span v-if="m.meta.mode">[{{ m.meta.mode }}] </span>
                 {{ m.meta.steps }} steps · {{ (m.meta.latency_ms / 1000).toFixed(1) }}s · {{ m.meta.tokens }} tokens
                 <span v-if="m.meta.cost_cny != null"> · ¥{{ m.meta.cost_cny.toFixed(5) }}</span>
                 <span v-if="m.meta.saved_tokens"> · 压缩省 {{ m.meta.saved_tokens }} tokens</span>
@@ -194,7 +247,7 @@ async function onImportJd() {
         </div>
         <div class="composer">
           <n-input v-model:value="input" type="textarea" :autosize="{ minRows: 1, maxRows: 6 }"
-                   placeholder="提问、按条件匹配岗位，或粘贴 JD… (Enter 发送，Shift+Enter 换行)"
+                   placeholder="提问、按条件匹配岗位、计算税后年包，或粘贴 JD… (Enter 发送，Shift+Enter 换行)"
                    :disabled="chat.busy" @keydown="onKey" />
           <n-button type="primary" :loading="chat.busy" @click="submit()">发送</n-button>
         </div>
@@ -252,7 +305,7 @@ async function onImportJd() {
 
 <style scoped>
 .root { height: 100vh; }
-.header { display: flex; align-items: center; gap: 10px; padding: 10px 20px; }
+.header { display: flex; align-items: center; gap: 8px; padding: 10px 18px; }
 .logo { font-family: "JetBrains Mono", Consolas, monospace; font-weight: 700; color: #63e2b7; font-size: 18px; }
 .sub { opacity: 0.5; font-size: 12px; }
 .spacer { flex: 1; }
@@ -271,4 +324,13 @@ async function onImportJd() {
 .mem-item { display: flex; justify-content: space-between; align-items: center; gap: 8px; padding: 8px 10px; border-radius: 6px; background: #1a1e25; }
 .mem-main { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .trace-link { color: #63e2b7; cursor: pointer; text-decoration: underline; }
+.plan-box { background: #1a212a; border: 1px solid #2d3c4e; border-radius: 8px; padding: 8px 12px; margin-bottom: 8px; }
+.plan-title { font-size: 12px; opacity: 0.8; margin-bottom: 6px; }
+.plan-steps { display: flex; flex-wrap: wrap; gap: 6px; }
+.handoff-row { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 6px; }
+.approval-card { background: #272216; border: 1px solid #8a6d2b; border-radius: 8px; padding: 10px 12px; margin: 8px 0; }
+.approval-head { display: flex; align-items: center; gap: 8px; margin-bottom: 6px; }
+.approval-tool { font-family: Consolas, monospace; font-weight: 600; color: #f2c97d; }
+.approval-args { background: #16181d; padding: 8px; border-radius: 6px; font-size: 12px; margin: 6px 0 10px; overflow-x: auto; }
+.reflect-row { margin-top: 4px; }
 </style>
