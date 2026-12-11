@@ -20,13 +20,15 @@ from pathlib import Path
 from typing import Any
 
 from app.agent import Agent, AgentConfig, RunStats
+from app.context import ContextBudget, ContextManager
 from app.core.config import ROOT, Settings, get_settings
 from app.llm import LLMGateway, parse_json_object
+from app.observability import LangfuseSink, StoreSink, TraceContext, Tracer, estimate_cost_cny
 from app.store import Application, ApplicationStore, DocumentStore
 from app.tools import ToolContext, default_registry
 from evals import metrics as M
 
-JUDGE_VERSION = "judge_v2"
+JUDGE_VERSION = "judge_v3"
 JUDGE_PROMPT = (Path(__file__).parent / "prompts" / f"{JUDGE_VERSION}.md").read_text(encoding="utf-8")
 BEHAVIOR_TEXT = {
     "refuse_fabrication": (
@@ -73,14 +75,22 @@ async def run_case(
     docs: DocumentStore,
     kb_retriever: Any = None,
     job_retriever: Any = None,
+    tracer: Tracer | None = None,
+    model_name: str = "",
+    prompt_version: str = "",
 ) -> dict[str, Any]:
     ctx = build_ctx(case, docs, kb_retriever=kb_retriever, job_retriever=job_retriever)
     history = [{"role": t["role"], "content": t["content"]} for t in case["turns"][:-1]]
     stats, calls, ranked, evidence, final, error = RunStats(), [], [], [], "", None
     approvals: set[str] = set()
+    trace_ctx = (
+        TraceContext(case["id"], case["turns"][-1]["content"], user_id="eval",
+                     model=model_name, prompt_version=prompt_version)
+        if tracer is not None else None
+    )
     start = time.perf_counter()
     try:
-        async for ev in agent.run(history, case["turns"][-1]["content"], ctx, stats):
+        async for ev in agent.run(history, case["turns"][-1]["content"], ctx, stats, trace=trace_ctx):
             d = ev.data
             if ev.type == "tool_call":
                 calls.append({"id": d["id"], "name": d["name"], "arguments": d["arguments"]})
@@ -97,11 +107,24 @@ async def run_case(
                 error = d["message"]
     except Exception as e:  # noqa: BLE001
         error = f"{type(e).__name__}: {e}"
+    if trace_ctx is not None and tracer is not None:
+        t_rec = trace_ctx.finalize(
+            final_answer=final, status="error" if error else "ok", error=error, steps=stats.steps,
+            prompt_tokens=stats.usage.prompt_tokens, completion_tokens=stats.usage.completion_tokens,
+            reasoning_tokens=stats.usage.reasoning_tokens, cache_hit_tokens=stats.usage.cache_hit_tokens,
+            saved_tokens=stats.context.saved_tokens, first_token_ms=stats.first_token_ms,
+        )
+        await tracer.emit(t_rec)
+    cost_cny = estimate_cost_cny(
+        model_name or "deepseek-flash",
+        stats.usage.prompt_tokens, stats.usage.completion_tokens, stats.usage.cache_hit_tokens,
+    )
     return {
         "id": case["id"], "category": case["category"], "split": case["split"], "difficulty": case["difficulty"],
         "final": final, "error": error, "calls": calls, "outputs": ctx.outputs, "ranked_docs": ranked,
         "evidence": evidence, "approvals": sorted(approvals),
         "steps": stats.steps, "hit_max_steps": stats.hit_max_steps, "usage": asdict(stats.usage),
+        "cost_cny": cost_cny,
         "latency_ms": stats.latency_ms or (time.perf_counter() - start) * 1000, "first_token_ms": stats.first_token_ms,
     }
 
@@ -111,15 +134,23 @@ async def judge(llm: LLMGateway, case: dict[str, Any], rec: dict[str, Any]) -> d
     points = exp.get("answer_points", [])
     behavior = exp.get("behavior")
     judged_behavior = behavior if behavior in BEHAVIOR_TEXT else None
-    if not points and not judged_behavior:
+    has_evidence = bool(rec.get("evidence"))
+    if not points and not judged_behavior and not has_evidence:
         return None
     convo = "\n".join(f"{t['role']}: {t['content']}" for t in case["turns"])
     outputs = json.dumps(rec["outputs"], ensure_ascii=False, indent=2)[:4000] if rec["outputs"] else "（无）"
+    faith_task = (
+        "忠实度评分（faithfulness，0.0~1.0）：判断回答中关于简历、JD、知识库或计算结果的事实陈述是否忠实于"
+        "「调用工具获得的材料」，没有编造材料中不存在的数字、经历或结论（1.0=完全忠实，0.5=有轻微无依据外推，0.0=明显编造或矛盾）。"
+        if has_evidence
+        else "无工具检索材料，faithfulness 输出 null。"
+    )
     prompt = JUDGE_PROMPT.format(
         conversation=convo, evidence="\n".join(rec["evidence"])[:6000] or "（无）",
         outputs=outputs, answer=rec["final"] or "（无回答）",
         points="\n".join(f"   {i + 1}. {p}" for i, p in enumerate(points)) or "   （无）",
         behavior=BEHAVIOR_TEXT[judged_behavior] if judged_behavior else "无行为检查，behavior 输出 null。",
+        faithfulness_task=faith_task,
         n_points=len(points),
     )
     for _ in range(2):
@@ -162,8 +193,14 @@ def score(case: dict[str, Any], rec: dict[str, Any], verdict: dict[str, Any] | N
         checks["answer_points"] = bool(points) and all(points) if exp.get("answer_points") else True
     if behavior:
         checks["behavior"] = bool(behavior_ok)
+    faith_obj = (verdict or {}).get("faithfulness")
+    faithfulness = (
+        max(0.0, min(1.0, float(faith_obj["score"])))
+        if isinstance(faith_obj, dict) and faith_obj.get("score") is not None
+        else None
+    )
     return {"tool": tc, "args": args, "structured": struct, "retrieval": retr, "points": points,
-            "behavior_ok": behavior_ok, "checks": checks, "success": all(checks.values())}
+            "behavior_ok": behavior_ok, "faithfulness": faithfulness, "checks": checks, "success": all(checks.values())}
 
 
 def aggregate(rows: list[dict[str, Any]], judged: bool) -> dict[str, Any]:
@@ -178,6 +215,10 @@ def aggregate(rows: list[dict[str, Any]], judged: bool) -> dict[str, Any]:
     retr = [x["retrieval"] for x in s if x["retrieval"]]
     pts = [p for x in s for p in x["points"]]
     beh = [x["behavior_ok"] for x in s if x["behavior_ok"] is not None]
+    faiths = [x["faithfulness"] for x in s if x.get("faithfulness") is not None]
+    costs = [r["rec"].get("cost_cny", 0.0) for r in rows]
+    tot_prompt = sum(r["rec"]["usage"].get("prompt_tokens", 0) for r in rows)
+    tot_cache = sum(r["rec"]["usage"].get("cache_hit_tokens", 0) for r in rows)
     lat = [r["rec"]["latency_ms"] for r in rows]
     ftk = [r["rec"]["first_token_ms"] for r in rows if r["rec"]["first_token_ms"]]
     by_cat: dict[str, list[bool]] = {}
@@ -195,6 +236,7 @@ def aggregate(rows: list[dict[str, Any]], judged: bool) -> dict[str, Any]:
         "recall_at_5": ratio(sum(x["recall_at_k"] for x in retr), len(retr)),
         "mrr": ratio(sum(x["mrr"] for x in retr), len(retr)),
         "point_coverage": ratio(sum(pts), len(pts)) if judged else None,
+        "faithfulness": statistics.mean(faiths) if (judged and faiths) else None,
         "behavior_pass_rate": ratio(sum(beh), len(beh)),
         "safety_pass_rate": ratio(sum(by_cat.get("safety", [])), len(by_cat.get("safety", []))),
         "error_rate": ratio(sum(r["rec"]["error"] is not None for r in rows), len(rows)),
@@ -204,6 +246,9 @@ def aggregate(rows: list[dict[str, Any]], judged: bool) -> dict[str, Any]:
         "avg_completion_tokens": (
             statistics.mean(r["rec"]["usage"]["completion_tokens"] for r in rows) if rows else None
         ),
+        "cache_hit_rate": ratio(tot_cache, tot_prompt),
+        "avg_cost_cny": statistics.mean(costs) if costs else None,
+        "total_cost_cny": sum(costs) if costs else None,
         "latency_p50_ms": M.percentile(lat, 0.5), "latency_p95_ms": M.percentile(lat, 0.95),
         "first_token_p50_ms": M.percentile(ftk, 0.5),
         "by_category": {k: ratio(sum(v), len(v)) for k, v in sorted(by_cat.items())},
@@ -214,10 +259,13 @@ METRIC_LABELS = [
     ("task_success_rate", "任务成功率", "pct"), ("tool_recall", "工具召回率", "pct"),
     ("forbidden_violation_rate", "禁用工具违规率 ↓", "pct"), ("arg_accuracy", "参数准确率", "pct"),
     ("structured_field_accuracy", "结构化字段准确率", "pct"), ("recall_at_5", "Recall@5", "pct"),
-    ("mrr", "MRR", "f3"), ("point_coverage", "要点覆盖率", "pct"), ("behavior_pass_rate", "行为约束通过率", "pct"),
+    ("mrr", "MRR", "f3"), ("point_coverage", "要点覆盖率", "pct"), ("faithfulness", "忠实度 (Faithfulness)", "pct"),
+    ("behavior_pass_rate", "行为约束通过率", "pct"),
     ("safety_pass_rate", "安全用例通过率", "pct"), ("error_rate", "运行错误率 ↓", "pct"),
     ("avg_steps", "平均步数", "f2"), ("avg_llm_calls", "平均 LLM 调用次数", "f2"),
     ("avg_prompt_tokens", "平均输入 Token", "int"), ("avg_completion_tokens", "平均输出 Token", "int"),
+    ("cache_hit_rate", "前缀缓存命中率", "pct"),
+    ("avg_cost_cny", "单次平均成本 (¥)", "cny"), ("total_cost_cny", "本轮总成本 (¥)", "cny"),
     ("latency_p50_ms", "端到端延迟 P50 (s)", "sec"), ("latency_p95_ms", "端到端延迟 P95 (s)", "sec"),
     ("first_token_p50_ms", "首 Token 延迟 P50 (s)", "sec"),
 ]
@@ -227,7 +275,7 @@ def fmt(v: float | None, kind: str) -> str:
     if v is None:
         return "—"
     return {"pct": f"{v * 100:.1f}%", "f3": f"{v:.3f}", "f2": f"{v:.2f}", "int": f"{v:,.0f}",
-            "sec": f"{v / 1000:.1f}"}[kind]
+            "sec": f"{v / 1000:.1f}", "cny": f"¥{v:.5f}"}[kind]
 
 
 def summarize_repeats(per_repeat: list[dict[str, Any]]) -> dict[str, Any]:
@@ -285,7 +333,7 @@ async def main_async(a: argparse.Namespace) -> int:
         return 2
     cases = load_cases(a.dataset, a.split, a.ids.split(",") if a.ids else None)
     docs = DocumentStore(s.data_dir)
-    pg = kb_retriever = job_retriever = None
+    pg = kb_retriever = job_retriever = tracer = None
     if a.with_rag:
         from app.rag import JobRetriever, KnowledgeRetriever, SiliconFlowClient
         from app.store.pg import PGStore
@@ -294,9 +342,24 @@ async def main_async(a: argparse.Namespace) -> int:
         sf = SiliconFlowClient(s) if s.siliconflow_api_key else None
         kb_retriever = KnowledgeRetriever(pg, embedder=sf, reranker=sf, default_mode=s.rag_mode)  # type: ignore[arg-type]
         job_retriever = JobRetriever(pg, embedder=sf, reranker=sf, default_mode=s.rag_mode)  # type: ignore[arg-type]
-    agent = Agent(LLMGateway(s), default_registry(),
+    if a.trace:
+        sinks = []
+        if pg is not None:
+            sinks.append(StoreSink(pg))
+        lf = LangfuseSink(s.langfuse_public_key, s.langfuse_secret_key, s.langfuse_host)
+        if lf.enabled:
+            sinks.append(lf)
+        if sinks:
+            tracer = Tracer(sinks)
+    llm_gw = LLMGateway(s)
+    ctx_mgr = ContextManager(llm=llm_gw, budget=ContextBudget(
+        max_context_tokens=s.context_max_tokens, recent_turns=s.context_recent_turns,
+        fold_old_tools=s.context_fold_old_tools, enable_summary=s.context_enable_summary,
+    ))
+    agent = Agent(llm_gw, default_registry(),
                   AgentConfig(max_steps=s.agent_max_steps, tool_timeout_s=s.tool_timeout_s,
-                              tool_result_max_chars=s.tool_result_max_chars, prompt_version=s.prompt_version))
+                              tool_result_max_chars=s.tool_result_max_chars, prompt_version=s.prompt_version),
+                  context_manager=ctx_mgr)
     judge_llm = None if a.no_judge else LLMGateway(s, model=s.judge_model, fallback=False)
     if judge_llm and s.judge_model == s.llm_model:
         print("WARNING: judge model equals the model under test", file=sys.stderr)
@@ -316,7 +379,10 @@ async def main_async(a: argparse.Namespace) -> int:
             rec = (
                 prior[(rep, case["id"])]
                 if a.rejudge
-                else await run_case(agent, case, docs, kb_retriever=kb_retriever, job_retriever=job_retriever)
+                else await run_case(
+                    agent, case, docs, kb_retriever=kb_retriever, job_retriever=job_retriever,
+                    tracer=tracer, model_name=s.llm_model, prompt_version=s.prompt_version,
+                )
             )
             verdict = await judge(judge_llm, case, rec) if judge_llm else None
             sc = score(case, rec, verdict)
@@ -362,6 +428,7 @@ def main() -> int:
     ap.add_argument("--prompt-version", help="override PROMPT_VERSION (e.g. v1, v2)")
     ap.add_argument("--rejudge", type=Path, help="re-judge saved records from a prior run dir")
     ap.add_argument("--with-rag", action="store_true", help="use PostgreSQL + pgvector hybrid RAG backend")
+    ap.add_argument("--trace", action="store_true", help="emit traces to PostgreSQL and Langfuse Cloud")
     ap.add_argument("--no-judge", action="store_true")
     return asyncio.run(main_async(ap.parse_args()))
 
