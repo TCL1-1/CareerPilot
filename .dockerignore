@@ -1,0 +1,36 @@
+# Secrets & local env
+.env
+.env.*
+*.pem
+*.key
+
+# VCS & IDE
+.git
+.gitignore
+.github
+.vscode
+.idea
+
+# Python caches & dev envs
+.venv
+__pycache__
+*.py[cod]
+.pytest_cache
+.ruff_cache
+.coverage
+htmlcov
+
+# Node / frontend build artifacts
+web/node_modules
+web/dist
+*.log
+
+# Eval outputs, tests & docs (keep evals/fixtures for default resumes/jobs)
+evals/runs
+evals/datasets
+evals/prompts
+evals/*.py
+tests
+docs
+pgdata
+backups

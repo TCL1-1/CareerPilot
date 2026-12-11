@@ -31,6 +31,7 @@ data/index/
 *.sqlite3
 *.db
 pgdata/
+backups/
 evals/runs/
 
 # ---- editor / os ----
