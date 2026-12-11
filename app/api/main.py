@@ -27,7 +27,8 @@ from app.agent import (
 )
 from app.context import ContextBudget, ContextManager
 from app.core.config import ROOT, get_settings
-from app.llm import LLMGateway
+from app.guardrails import QuotaLimiter
+from app.llm import LLMGateway, SemanticCache
 from app.memory import (
     InMemoryMemoryBackend,
     InMemorySessionStore,
@@ -47,6 +48,7 @@ from app.observability import (
     summarize_traces,
 )
 from app.rag import (
+    IndexedChunk,
     InMemoryChunkBackend,
     InMemoryJobBackend,
     JobFilter,
@@ -61,7 +63,6 @@ from app.rag import (
     parse_document,
 )
 from app.rag.indexer import load_all_jobs, load_kb_documents
-from app.rag.retriever import IndexedChunk
 from app.store import ApplicationStore, Document, DocumentStore, ReminderStore
 from app.tools import (
     MCPStdioClient,
@@ -133,7 +134,7 @@ def create_app() -> FastAPI:
             if mcp_client is not None:
                 await mcp_client.close()
 
-    app = FastAPI(title="CareerPilot API", version="0.5.0", lifespan=lifespan)
+    app = FastAPI(title="CareerPilot API", version="0.6.0", lifespan=lifespan)
 
     # PostgreSQL + pgvector
     pg = None
@@ -198,6 +199,24 @@ def create_app() -> FastAPI:
         log.info("Langfuse Cloud tracing enabled (%s)", s.langfuse_host)
     tracer = Tracer(sinks)
 
+    # Stage 6: Guardrails quota limiter & Redis Exact + Semantic Cache
+    quota_limiter = QuotaLimiter(
+        rpm_limit=s.rate_limit_rpm,
+        daily_token_limit=s.daily_token_budget,
+        redis_url=s.redis_url,
+    )
+    semantic_cache = (
+        SemanticCache(
+            embed_fn=(sf.embed if sf is not None else None),
+            redis_url=s.redis_url,
+            similarity_threshold=s.semantic_cache_threshold,
+            ttl_s=s.semantic_cache_ttl_s,
+            enable_semantic=(sf is not None),
+        )
+        if s.semantic_cache_enabled
+        else None
+    )
+
     # Stage 5: Orchestrators (ReAct + HITL + Reflection, Plan-and-Execute, Supervisor, LangGraph)
     agent_cfg = AgentConfig(
         max_steps=s.agent_max_steps,
@@ -206,6 +225,8 @@ def create_app() -> FastAPI:
         prompt_version=s.prompt_version,
         enable_hitl=s.agent_enable_hitl,
         enable_reflection=s.agent_enable_reflection,
+        enable_guardrails=s.guardrails_enabled,
+        mask_output_pii=s.guardrails_mask_output_pii,
     )
     reflector = GroundingReflector(llm)
     base_agent = Agent(
@@ -213,6 +234,7 @@ def create_app() -> FastAPI:
         context_manager=context_mgr,
         checkpoint_store=checkpoint_store,
         reflector=reflector,
+        semantic_cache=semantic_cache,
     )
     engines: dict[str, Any] = {
         "react": base_agent,
@@ -251,6 +273,10 @@ def create_app() -> FastAPI:
             "agent_mode": s.agent_mode,
             "hitl_enabled": s.agent_enable_hitl,
             "reflection_enabled": s.agent_enable_reflection,
+            "guardrails_enabled": s.guardrails_enabled,
+            "semantic_cache_enabled": semantic_cache is not None,
+            "semantic_cache_backend": semantic_cache.backend if semantic_cache else None,
+            "quota_backend": quota_limiter.backend,
             "mcp_tools": registry.names_by_source("mcp"),
             "storage": "postgres" if pg else "memory",
             "session_store": session_backend_name,
@@ -381,8 +407,28 @@ def create_app() -> FastAPI:
             return []
         return [asdict(r) for r in in_mem_rems[session_id].items]
 
+    @app.get("/api/cache/stats")
+    def cache_stats() -> dict[str, Any]:
+        if semantic_cache is None:
+            return {"enabled": False}
+        return {"enabled": True, "backend": semantic_cache.backend, **semantic_cache.stats.to_dict()}
+
+    @app.post("/api/cache/clear")
+    def clear_cache() -> dict[str, Any]:
+        if semantic_cache is not None:
+            semantic_cache.clear()
+        return {"cleared": True}
+
+    @app.get("/api/quota")
+    def quota_status(user_id: str = "default") -> dict[str, Any]:
+        return quota_limiter.summary(user_id)
+
     @app.post("/api/chat")
     async def chat(req: ChatRequest) -> EventSourceResponse:
+        if s.guardrails_enabled:
+            q = quota_limiter.check_and_consume_request(req.user_id)
+            if not q.allowed:
+                raise HTTPException(429, q.reason or "请求超出速率或每日 Token 预算限制")
         sid = req.session_id or uuid.uuid4().hex
         sess = session_store.get(sid) or SessionData(session_id=sid, user_id=req.user_id)
         if req.resume_id:
@@ -430,7 +476,15 @@ def create_app() -> FastAPI:
                 checkpoint_engines[stats.paused_checkpoint.checkpoint_id] = mode
 
             session_store.save(sess)
-            trace_status = "error" if err_msg else ("paused" if stats.paused_checkpoint else "ok")
+            quota_limiter.record_tokens(sess.user_id, stats.usage.total_tokens)
+            if err_msg:
+                trace_status = "error"
+            elif stats.guardrail_blocked:
+                trace_status = "blocked"
+            elif stats.paused_checkpoint:
+                trace_status = "paused"
+            else:
+                trace_status = "ok"
             trace_rec = trace_ctx.finalize(
                 final_answer=final_text,
                 status=trace_status,
@@ -455,6 +509,8 @@ def create_app() -> FastAPI:
                 "mode": mode,
                 "paused": stats.paused_checkpoint is not None,
                 "checkpoint_id": stats.paused_checkpoint.checkpoint_id if stats.paused_checkpoint else None,
+                "cache_hit": stats.cache_hit,
+                "guardrail_blocked": stats.guardrail_blocked,
                 "steps": stats.steps,
                 "latency_ms": round(stats.latency_ms),
                 "first_token_ms": round(stats.first_token_ms) if stats.first_token_ms else None,
@@ -550,6 +606,8 @@ def create_app() -> FastAPI:
                 "mode": mode,
                 "paused": stats.paused_checkpoint is not None,
                 "checkpoint_id": stats.paused_checkpoint.checkpoint_id if stats.paused_checkpoint else None,
+                "cache_hit": stats.cache_hit,
+                "guardrail_blocked": stats.guardrail_blocked,
                 "steps": stats.steps,
                 "latency_ms": round(stats.latency_ms),
                 "first_token_ms": round(stats.first_token_ms) if stats.first_token_ms else None,

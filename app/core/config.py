@@ -60,6 +60,15 @@ class Settings(BaseSettings):
     checkpoint_ttl_s: int = 3600
     mcp_enabled: bool = True
 
+    # Stage 6: Guardrails, Quota & Semantic Cache
+    guardrails_enabled: bool = True
+    guardrails_mask_output_pii: bool = True
+    rate_limit_rpm: int = 20
+    daily_token_budget: int = 200_000
+    semantic_cache_enabled: bool = True
+    semantic_cache_threshold: float = 0.88
+    semantic_cache_ttl_s: int = 86400
+
     # Fixture/seed directories
     data_dir: Path = ROOT / "evals" / "fixtures"
     kb_dir: Path = ROOT / "data" / "kb"
