@@ -47,10 +47,13 @@ async def test_trace_context_store_and_langfuse_batch():
     assert summ["total_requests"] == 1 and summ["cache_hit_rate"] == 0.5 and summ["total_saved_tokens"] == 300
 
     lf = LangfuseSink("pk-test", "sk-test", "https://cloud.langfuse.com")
-    batch = lf.build_batch(rec)
-    types = [ev["type"] for ev in batch]
-    assert types == ["trace-create", "span-create", "generation-create", "span-create"]
-    assert batch[2]["body"]["usage"]["total"] == 1200
+    otlp = lf.build_otlp_payload(rec)
+    spans = otlp["resourceSpans"][0]["scopeSpans"][0]["spans"]
+    assert [s["name"] for s in spans] == ["careerpilot.chat", "memory.recall", "llm.generate#s1", "tool.get_job"]
+    gen_attrs = {a["key"]: a["value"] for a in spans[2]["attributes"]}
+    assert gen_attrs["langfuse.observation.type"]["stringValue"] == "generation"
+    assert gen_attrs["gen_ai.usage.input_tokens"]["intValue"] == "1000"
+    assert gen_attrs["gen_ai.usage.output_tokens"]["intValue"] == "200"
 
 
 def test_traces_api_endpoints(monkeypatch):
