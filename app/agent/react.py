@@ -290,6 +290,7 @@ class Agent:
                         draft_answer=final_content,
                         evidence=turn_evidence,
                         outputs=ctx.outputs,
+                        user_facts=ctx.user_facts,
                     )
                     stats.usage.add(ref_res.usage)
                     stats.reflected = True

@@ -30,6 +30,9 @@ REFLECTION_PROMPT = """你是一个严格的事实核查与忠实度审校器（
 ## 用户问题
 {user_message}
 
+## 已知用户偏好/上下文记忆
+{user_facts}
+
 ## 工具返回的原始材料
 {evidence}
 
@@ -68,6 +71,7 @@ class GroundingReflector:
         draft_answer: str,
         evidence: list[tuple[str, str]],
         outputs: list[dict[str, Any]] | None = None,
+        user_facts: list[str] | None = None,
     ) -> ReflectionResult:
         if not draft_answer.strip() or not evidence:
             return ReflectionResult(grounded=True)
@@ -75,8 +79,10 @@ class GroundingReflector:
         ev_blocks = [f"[{name}] {body[:3500]}" for name, body in evidence]
         ev_text = "\n".join(ev_blocks)[:self.max_evidence_chars]
         out_text = json.dumps(outputs, ensure_ascii=False)[:3000] if outputs else "（无）"
+        facts_text = "；".join(user_facts) if user_facts else "（无）"
         prompt = REFLECTION_PROMPT.format(
             user_message=user_message,
+            user_facts=facts_text,
             evidence=ev_text,
             outputs=out_text,
             draft_answer=draft_answer,
