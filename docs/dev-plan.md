@@ -272,4 +272,5 @@ flowchart LR
 - 阶段 2 产出（`stage-2`）：PostgreSQL + pgvector、Redis、文档解析与脱敏、混合检索（BM25 + 向量 + RRF）+ Rerank + Query 改写、增量索引、简历上传与多条件岗位匹配（`search_jobs`/`save_job`）、[ADR 0009-0010](adr/)、[阶段 2 评测报告](eval-reports/stage-2.md)。
 - 阶段 3 产出（`stage-3`）：Token 预算与原子轮上下文压缩（长对话实测降 57.1% 输入 Token、100% 关键事实召回）、Redis 短期会话、PostgreSQL + pgvector 长期记忆（异步抽取 / 冲突消解 / 遗忘）、记忆档案 UI、[ADR 0011-0012](adr/)、[阶段 3 评测报告](eval-reports/stage-3.md)。
 - 阶段 4 产出（`stage-4`）：双出口可观测性（PostgreSQL 瀑布 + Vue3 可观测面板 + Langfuse v4 OpenTelemetry OTLP/HTTP）、缓存感知成本统计（82.1% 缓存命中、¥0.009/次）、`judge_v3` 忠实度指标与 `compare_runs.py` 回归门禁、[ADR 0013-0014](adr/)、[阶段 4 评测报告](eval-reports/stage-4.md)。
-- 下一步：阶段 5 高级能力（HITL + Checkpoint、Plan-and-Execute / Reflection、多智能体与 LangGraph 对照、MCP 协议）。
+- 阶段 5 产出（`stage-5`）：HITL 人在回路确认 + Redis Checkpoint 恢复（`tool-005` 转 PASS）、标准 MCP JSON-RPC 2.0 `stdio` 服务端与客户端（税后年包 & ATS 关键词工具）、严格接地 Prompt `v4`（忠实度 `76.3% → 90.3%–96.6%`、全量成功率 `97.6%`）与 Reflection 消融、Plan-and-Execute / Supervisor 多智能体、LangGraph 对照实测（16 条 Smoke 双方均 `100%`）、[ADR 0015-0016](adr/)、[阶段 5 评测报告](eval-reports/stage-5.md)。
+- 下一步：阶段 6 工程化、安全护栏与性能优化（Guardrails、语义缓存、import-linter 与 GitHub Actions CI）。

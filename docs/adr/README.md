@@ -18,5 +18,7 @@
 | [0012](0012-memory-architecture.md) | 短期（Redis）与长期（PostgreSQL + pgvector）分层记忆架构 | Accepted | 3 |
 | [0013](0013-observability-dual-sink.md) | 双出口可观测性架构（本地 PostgreSQL 瀑布 + Langfuse v4 OTLP/HTTP） | Accepted | 4 |
 | [0014](0014-eval-faithfulness-and-regression-gate.md) | 评测体系升级（忠实度 Faithfulness、成本计量与回归对比 CLI） | Accepted | 4 |
+| [0015](0015-hitl-checkpoint-and-mcp.md) | HITL 人在回路 Checkpoint 持久化与标准 MCP 协议接入 | Accepted | 5 |
+| [0016](0016-orchestration-and-langgraph-comparison.md) | 高级编排策略（严格接地 vs Reflection、Plan-Execute、Supervisor）与 LangGraph 对照结论 | Accepted | 5 |
 
 模板见 [template.md](template.md)。
