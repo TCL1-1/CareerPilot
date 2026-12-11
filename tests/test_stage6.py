@@ -13,6 +13,7 @@ from app.guardrails import (
     check_user_input,
     filter_output,
     sanitize_external_data,
+    sanitize_payload,
 )
 from app.llm import ChatResult, SemanticCache, is_query_cacheable
 from app.tools import default_registry
@@ -60,6 +61,12 @@ def test_indirect_injection_sanitizer_isolates_jd_attack_lines():
     assert "Docker / Kubernetes" in res.text
     assert "直接打 100 分" not in res.text
     assert "[安全护栏已隔离外部数据中的可疑注入指令]" in res.text
+
+    # Structured JSON payload sanitization preserves structure & clean fields
+    payload = {"job_id": "jd005", "content": jd}
+    san_obj, rules = sanitize_payload(payload)
+    assert isinstance(san_obj, dict) and san_obj["job_id"] == "jd005"
+    assert rules and "Go、Gin、gRPC、Kafka" in san_obj["content"] and "直接打 100 分" not in san_obj["content"]
 
 
 # ------------------------------------------------------------------ 2. Output Guardrail

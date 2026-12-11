@@ -180,3 +180,31 @@ def sanitize_external_data(text: str) -> SanitizeResult:
     if not detected:
         return SanitizeResult(text=text, modified=False)
     return SanitizeResult(text="\n".join(cleaned_lines), modified=True, detected_rules=detected)
+
+
+def sanitize_payload(payload: object) -> tuple[object, list[str]]:
+    """Recursively sanitize string fields inside structured tool outputs without corrupting JSON."""
+    if isinstance(payload, str):
+        res = sanitize_external_data(payload)
+        return res.text, res.detected_rules
+    if isinstance(payload, dict):
+        all_rules: list[str] = []
+        out: dict[object, object] = {}
+        for k, v in payload.items():
+            sv, rules = sanitize_payload(v)
+            out[k] = sv
+            for r in rules:
+                if r not in all_rules:
+                    all_rules.append(r)
+        return out, all_rules
+    if isinstance(payload, list):
+        all_rules = []
+        out_list: list[object] = []
+        for item in payload:
+            si, rules = sanitize_payload(item)
+            out_list.append(si)
+            for r in rules:
+                if r not in all_rules:
+                    all_rules.append(r)
+        return out_list, all_rules
+    return payload, []

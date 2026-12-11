@@ -22,7 +22,7 @@ from app import prompts
 from app.agent.checkpoint import Checkpoint, CheckpointStore
 from app.agent.events import Event
 from app.context import ContextManager, ContextState, ContextStats
-from app.guardrails import ToolPolicy, check_user_input, filter_output, sanitize_external_data
+from app.guardrails import ToolPolicy, check_user_input, filter_output, sanitize_payload
 from app.llm import (
     LLM,
     ChatResult,
@@ -275,19 +275,19 @@ class Agent:
 
         results = await asyncio.gather(*[_run_one(c) for c in calls])
         for c, r in zip(calls, results, strict=True):
-            content = r.to_message_content(self.cfg.tool_result_max_chars)
             if self.cfg.enable_guardrails and r.ok and c.name in EXTERNAL_DATA_TOOLS:
-                san = sanitize_external_data(content)
-                if san.modified:
-                    content = san.text
-                    stats.guardrail_flags.extend(f"indirect:{rule}" for rule in san.detected_rules)
+                san_obj, san_rules = sanitize_payload(r.content)
+                if san_rules:
+                    r.content = san_obj
+                    stats.guardrail_flags.extend(f"indirect:{rule}" for rule in san_rules)
                     if trace is not None:
                         trace.add_span(
                             f"guard.indirect.{c.name}", "agent",
                             duration_ms=0.0,
                             status="sanitized",
-                            meta={"tool": c.name, "rules": san.detected_rules},
+                            meta={"tool": c.name, "rules": san_rules},
                         )
+            content = r.to_message_content(self.cfg.tool_result_max_chars)
             history.append({"role": "tool", "tool_call_id": c.id, "content": content})
             if trace is not None:
                 kind = "rag" if c.name in {"search_knowledge", "search_jobs"} else "tool"

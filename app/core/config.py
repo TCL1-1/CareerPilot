@@ -66,7 +66,7 @@ class Settings(BaseSettings):
     rate_limit_rpm: int = 20
     daily_token_budget: int = 200_000
     semantic_cache_enabled: bool = True
-    semantic_cache_threshold: float = 0.88
+    semantic_cache_threshold: float = 0.82
     semantic_cache_ttl_s: int = 86400
 
     # Fixture/seed directories
