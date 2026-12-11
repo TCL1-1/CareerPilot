@@ -99,3 +99,30 @@ CREATE TABLE IF NOT EXISTS memories (
 
 CREATE INDEX IF NOT EXISTS idx_memories_user_status ON memories (user_id, status);
 CREATE INDEX IF NOT EXISTS idx_memories_embedding_hnsw ON memories USING hnsw (embedding vector_cosine_ops);
+
+-- Stage 4: Observability traces (dual-sink local store alongside optional Langfuse Cloud)
+CREATE TABLE IF NOT EXISTS traces (
+    trace_id TEXT PRIMARY KEY,
+    session_id TEXT NOT NULL,
+    user_id TEXT NOT NULL DEFAULT 'default',
+    model TEXT NOT NULL DEFAULT '',
+    prompt_version TEXT NOT NULL DEFAULT '',
+    user_message TEXT NOT NULL DEFAULT '',
+    final_preview TEXT NOT NULL DEFAULT '',
+    status TEXT NOT NULL DEFAULT 'ok',           -- ok | error
+    error TEXT,
+    steps INT NOT NULL DEFAULT 0,
+    prompt_tokens INT NOT NULL DEFAULT 0,
+    completion_tokens INT NOT NULL DEFAULT 0,
+    reasoning_tokens INT NOT NULL DEFAULT 0,
+    cache_hit_tokens INT NOT NULL DEFAULT 0,
+    saved_tokens INT NOT NULL DEFAULT 0,
+    cost_cny REAL NOT NULL DEFAULT 0.0,
+    latency_ms REAL NOT NULL DEFAULT 0.0,
+    first_token_ms REAL,
+    spans JSONB NOT NULL DEFAULT '[]'::jsonb,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE INDEX IF NOT EXISTS idx_traces_created_at ON traces (created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_traces_session ON traces (session_id);

@@ -48,6 +48,11 @@ class Settings(BaseSettings):
     memory_recall_top_k: int = 6
     session_ttl_s: int = 86400 * 7
 
+    # Stage 4: Observability (Langfuse Cloud optional dual-sink)
+    langfuse_public_key: str = ""
+    langfuse_secret_key: str = ""
+    langfuse_host: str = "https://cloud.langfuse.com"
+
     # Fixture/seed directories
     data_dir: Path = ROOT / "evals" / "fixtures"
     kb_dir: Path = ROOT / "data" / "kb"

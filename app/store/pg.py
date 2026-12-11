@@ -1,6 +1,7 @@
 """PostgreSQL + pgvector persistence backend (Stage 2)."""
 from __future__ import annotations
 
+import json
 from pathlib import Path
 from typing import Any
 
@@ -10,6 +11,7 @@ from psycopg.rows import dict_row
 from psycopg_pool import ConnectionPool
 
 from app.memory.long_term import MemoryRecord
+from app.observability.tracer import SpanRecord, TraceRecord
 from app.rag.chunker import Chunk
 from app.rag.job_search import JobFilter, JobRecord
 from app.rag.parser import content_hash
@@ -381,3 +383,76 @@ class PGStore:
                 (query_vec, user_id, query_vec, top_k),
             ).fetchall()
             return [(self._row_to_memory(r), float(r["similarity"])) for r in rows]
+
+    # ------------------------------------------------------------------ Observability Traces (Stage 4)
+    @staticmethod
+    def _row_to_trace(r: dict[str, Any]) -> TraceRecord:
+        spans_raw = r["spans"] if isinstance(r["spans"], list) else json.loads(r["spans"] or "[]")
+        return TraceRecord(
+            trace_id=r["trace_id"],
+            session_id=r["session_id"],
+            user_id=r["user_id"],
+            model=r["model"],
+            prompt_version=r["prompt_version"],
+            user_message=r["user_message"],
+            final_preview=r["final_preview"],
+            status=r["status"],
+            error=r["error"],
+            steps=int(r["steps"]),
+            prompt_tokens=int(r["prompt_tokens"]),
+            completion_tokens=int(r["completion_tokens"]),
+            reasoning_tokens=int(r["reasoning_tokens"]),
+            cache_hit_tokens=int(r["cache_hit_tokens"]),
+            saved_tokens=int(r["saved_tokens"]),
+            cost_cny=float(r["cost_cny"]),
+            latency_ms=float(r["latency_ms"]),
+            first_token_ms=float(r["first_token_ms"]) if r["first_token_ms"] is not None else None,
+            spans=[SpanRecord(**sp) for sp in spans_raw],
+            created_at=r["created_at"].isoformat(timespec="seconds"),
+        )
+
+    def save_trace(self, trace: TraceRecord) -> None:
+        with self.pool.connection() as conn:
+            conn.execute(
+                """
+                INSERT INTO traces (
+                    trace_id, session_id, user_id, model, prompt_version, user_message, final_preview,
+                    status, error, steps, prompt_tokens, completion_tokens, reasoning_tokens,
+                    cache_hit_tokens, saved_tokens, cost_cny, latency_ms, first_token_ms, spans
+                )
+                VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s::jsonb)
+                ON CONFLICT (trace_id) DO UPDATE SET
+                    final_preview = EXCLUDED.final_preview, status = EXCLUDED.status, error = EXCLUDED.error,
+                    steps = EXCLUDED.steps, prompt_tokens = EXCLUDED.prompt_tokens,
+                    completion_tokens = EXCLUDED.completion_tokens, reasoning_tokens = EXCLUDED.reasoning_tokens,
+                    cache_hit_tokens = EXCLUDED.cache_hit_tokens, saved_tokens = EXCLUDED.saved_tokens,
+                    cost_cny = EXCLUDED.cost_cny, latency_ms = EXCLUDED.latency_ms,
+                    first_token_ms = EXCLUDED.first_token_ms, spans = EXCLUDED.spans
+                """,
+                (
+                    trace.trace_id, trace.session_id, trace.user_id, trace.model, trace.prompt_version,
+                    trace.user_message, trace.final_preview, trace.status, trace.error, trace.steps,
+                    trace.prompt_tokens, trace.completion_tokens, trace.reasoning_tokens,
+                    trace.cache_hit_tokens, trace.saved_tokens, trace.cost_cny, trace.latency_ms,
+                    trace.first_token_ms, json.dumps([s.to_dict() for s in trace.spans], ensure_ascii=False),
+                ),
+            )
+
+    def list_traces(self, limit: int = 30, session_id: str | None = None) -> list[TraceRecord]:
+        with self.pool.connection() as conn:
+            if session_id:
+                rows = conn.execute(
+                    "SELECT * FROM traces WHERE session_id = %s ORDER BY created_at DESC LIMIT %s",
+                    (session_id, limit),
+                ).fetchall()
+            else:
+                rows = conn.execute(
+                    "SELECT * FROM traces ORDER BY created_at DESC LIMIT %s",
+                    (limit,),
+                ).fetchall()
+            return [self._row_to_trace(r) for r in rows]
+
+    def get_trace(self, trace_id: str) -> TraceRecord | None:
+        with self.pool.connection() as conn:
+            r = conn.execute("SELECT * FROM traces WHERE trace_id = %s", (trace_id,)).fetchone()
+            return self._row_to_trace(r) if r else None
