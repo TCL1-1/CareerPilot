@@ -9,6 +9,7 @@ import { useChatStore } from './store'
 import type { MemoryItem } from './types'
 import ToolSteps from './components/ToolSteps.vue'
 import OutputCard from './components/OutputCard.vue'
+import TracePanel from './components/TracePanel.vue'
 
 const md = new MarkdownIt({ linkify: true, breaks: true }) // html disabled: model output is untrusted
 const chat = useChatStore()
@@ -34,6 +35,15 @@ const jdType = ref<'全职' | '实习' | '兼职' | null>(null)
 const showMemories = ref(false)
 const memories = ref<MemoryItem[]>([])
 const loadingMem = ref(false)
+
+// Observability trace drawer
+const showTraces = ref(false)
+const activeTraceId = ref<string | null>(null)
+
+function openTrace(tid?: string) {
+  activeTraceId.value = tid ?? null
+  showTraces.value = true
+}
 
 async function openMemories() {
   showMemories.value = true
@@ -152,6 +162,7 @@ async function onImportJd() {
         <n-button size="small" secondary @click="showUpload = true">上传简历</n-button>
         <n-button size="small" secondary @click="showImportJd = true">粘贴 JD 入库</n-button>
         <n-button size="small" secondary @click="openMemories">记忆档案</n-button>
+        <n-button size="small" secondary @click="openTrace()">可观测面板</n-button>
         <n-button size="small" quaternary @click="chat.reset()">新会话</n-button>
       </n-layout-header>
 
@@ -174,7 +185,9 @@ async function onImportJd() {
               <n-alert v-if="m.error" type="error" :bordered="false">{{ m.error }}</n-alert>
               <div v-if="m.meta" class="meta">
                 {{ m.meta.steps }} steps · {{ (m.meta.latency_ms / 1000).toFixed(1) }}s · {{ m.meta.tokens }} tokens
+                <span v-if="m.meta.cost_cny != null"> · ¥{{ m.meta.cost_cny.toFixed(5) }}</span>
                 <span v-if="m.meta.saved_tokens"> · 压缩省 {{ m.meta.saved_tokens }} tokens</span>
+                <a v-if="m.meta.trace_id" class="trace-link" @click="openTrace(m.meta.trace_id)"> · trace</a>
               </div>
             </template>
           </div>
@@ -232,6 +245,7 @@ async function onImportJd() {
           </n-spin>
         </n-card>
       </n-modal>
+      <trace-panel v-model:show="showTraces" :initial-trace-id="activeTraceId" />
     </n-layout>
   </n-config-provider>
 </template>
@@ -256,4 +270,5 @@ async function onImportJd() {
 .mem-list { display: flex; flex-direction: column; gap: 8px; max-height: 360px; overflow-y: auto; }
 .mem-item { display: flex; justify-content: space-between; align-items: center; gap: 8px; padding: 8px 10px; border-radius: 6px; background: #1a1e25; }
 .mem-main { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.trace-link { color: #63e2b7; cursor: pointer; text-decoration: underline; }
 </style>

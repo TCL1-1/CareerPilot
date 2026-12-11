@@ -21,6 +21,7 @@ export interface ChatMessage {
   pending?: boolean
   error?: string
   meta?: {
+    trace_id?: string
     steps: number
     latency_ms: number
     first_token_ms: number | null
@@ -28,7 +29,54 @@ export interface ChatMessage {
     saved_tokens?: number
     folded_tools?: number
     summarized_turns?: number
+    cost_cny?: number
   }
+}
+
+export interface TraceSpan {
+  span_id: string
+  name: string
+  kind: 'llm' | 'tool' | 'rag' | 'context' | 'memory' | 'agent'
+  offset_ms: number
+  duration_ms: number
+  status: string
+  error?: string | null
+  input_preview?: string
+  output_preview?: string
+  meta?: Record<string, unknown>
+}
+
+export interface TraceItem {
+  trace_id: string
+  session_id: string
+  model: string
+  prompt_version: string
+  user_message: string
+  status: string
+  steps: number
+  prompt_tokens: number
+  completion_tokens: number
+  cache_hit_tokens: number
+  saved_tokens: number
+  cost_cny: number
+  latency_ms: number
+  first_token_ms: number | null
+  created_at: string
+  spans?: TraceSpan[]
+}
+
+export interface TraceSummary {
+  total_requests: number
+  error_rate: number
+  total_tokens: number
+  total_saved_tokens: number
+  cache_hit_rate: number
+  total_cost_cny: number
+  avg_cost_cny: number
+  latency_p50_ms: number
+  latency_p95_ms: number
+  avg_steps: number
+  langfuse_enabled: boolean
 }
 
 export interface MemoryItem {

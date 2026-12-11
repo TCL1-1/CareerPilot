@@ -24,6 +24,16 @@ from app.memory import (
     SessionData,
     SessionStore,
 )
+from app.observability import (
+    InMemoryTraceStore,
+    LangfuseSink,
+    StoreSink,
+    TraceContext,
+    Tracer,
+    TraceSink,
+    TraceStore,
+    summarize_traces,
+)
 from app.rag import (
     InMemoryChunkBackend,
     InMemoryJobBackend,
@@ -126,6 +136,15 @@ def create_app() -> FastAPI:
     mem_backend = pg if pg is not None else InMemoryMemoryBackend()
     memory_mgr = MemoryManager(mem_backend, llm=llm, embedder=sf)
 
+    # Stage 4: Dual-sink observability (PostgreSQL/memory always-on + optional Langfuse Cloud)
+    trace_store: TraceStore = pg if pg is not None else InMemoryTraceStore()
+    sinks: list[TraceSink] = [StoreSink(trace_store)]
+    langfuse_sink = LangfuseSink(s.langfuse_public_key, s.langfuse_secret_key, s.langfuse_host)
+    if langfuse_sink.enabled:
+        sinks.append(langfuse_sink)
+        log.info("Langfuse Cloud tracing enabled (%s)", s.langfuse_host)
+    tracer = Tracer(sinks)
+
     agent = Agent(
         llm,
         default_registry(),
@@ -147,6 +166,7 @@ def create_app() -> FastAPI:
             "session_store": session_backend_name,
             "rag_mode": s.rag_mode if sf else "bm25",
             "context_max_tokens": s.context_max_tokens,
+            "langfuse_enabled": langfuse_sink.enabled,
         }
 
     @app.get("/api/resumes")
@@ -235,6 +255,26 @@ def create_app() -> FastAPI:
             raise HTTPException(404, "memory not found")
         return {"deleted": memory_id}
 
+    @app.get("/api/traces")
+    def list_traces(limit: int = 30, session_id: str | None = None) -> list[dict[str, Any]]:
+        limit = max(1, min(limit, 100))
+        return [t.to_dict(include_spans=False) for t in trace_store.list_traces(limit=limit, session_id=session_id)]
+
+    @app.get("/api/traces/summary")
+    def traces_summary(limit: int = 200) -> dict[str, Any]:
+        return {
+            **summarize_traces(trace_store.list_traces(limit=limit)),
+            "langfuse_enabled": langfuse_sink.enabled,
+            "langfuse_host": s.langfuse_host if langfuse_sink.enabled else None,
+        }
+
+    @app.get("/api/traces/{trace_id}")
+    def get_trace(trace_id: str) -> dict[str, Any]:
+        t = trace_store.get_trace(trace_id)
+        if t is None:
+            raise HTTPException(404, "trace not found")
+        return t.to_dict(include_spans=True)
+
     @app.get("/api/sessions/{session_id}/applications")
     def applications(session_id: str) -> list[dict[str, Any]]:
         if pg:
@@ -250,7 +290,14 @@ def create_app() -> FastAPI:
         if req.resume_id:
             sess.resume_id = req.resume_id
 
-        recalled = await memory_mgr.recall(sess.user_id, req.message, top_k=s.memory_recall_top_k)
+        trace_ctx = TraceContext(
+            sid, req.message, user_id=sess.user_id, model=s.llm_model, prompt_version=s.prompt_version
+        )
+        with trace_ctx.span("memory.recall", "memory", input_data=req.message) as sp:
+            recalled = await memory_mgr.recall(sess.user_id, req.message, top_k=s.memory_recall_top_k)
+            sp.meta["recalled_count"] = len(recalled)
+            sp.output_preview = " | ".join(m.content for m in recalled)[:300]
+
         ctx = ToolContext(
             session_id=sid,
             docs=docs,
@@ -265,28 +312,53 @@ def create_app() -> FastAPI:
             embedder=sf,
         )
 
-        async def _extract_bg(uid: str, u_msg: str, a_msg: str) -> None:
+        async def _post_turn_bg(uid: str, u_msg: str, a_msg: str, rec) -> None:
             try:
-                await memory_mgr.extract_and_consolidate(uid, u_msg, a_msg)
+                if a_msg:
+                    with trace_ctx.span("memory.consolidate", "memory") as sp:
+                        ops = await memory_mgr.extract_and_consolidate(uid, u_msg, a_msg)
+                        sp.meta["ops"] = [o.get("op") for o in ops]
+                    rec.spans = list(trace_ctx.spans)
             except Exception as e:  # noqa: BLE001
                 log.warning("async memory extraction failed: %s", e)
+            await tracer.emit(rec)
 
         async def events():
             yield {"event": "session", "data": json.dumps({"session_id": sid})}
             stats = RunStats()
             final_text = ""
-            async for ev in agent.run(sess.history, req.message, ctx, stats, context_state=sess.context_state):
+            err_msg: str | None = None
+            async for ev in agent.run(
+                sess.history, req.message, ctx, stats, context_state=sess.context_state, trace=trace_ctx
+            ):
                 if ev.type == "final":
                     final_text = str(ev.data.get("content", ""))
+                elif ev.type == "error":
+                    err_msg = str(ev.data.get("message", ""))
                 yield {"event": ev.type, "data": json.dumps(ev.data, ensure_ascii=False, default=str)}
 
             session_store.save(sess)
-            if final_text:
-                task = asyncio.create_task(_extract_bg(sess.user_id, req.message, final_text))
-                bg_tasks.add(task)
-                task.add_done_callback(bg_tasks.discard)
+            trace_rec = trace_ctx.finalize(
+                final_answer=final_text,
+                status="error" if err_msg else "ok",
+                error=err_msg,
+                steps=stats.steps,
+                prompt_tokens=stats.usage.prompt_tokens,
+                completion_tokens=stats.usage.completion_tokens,
+                reasoning_tokens=stats.usage.reasoning_tokens,
+                cache_hit_tokens=stats.usage.cache_hit_tokens,
+                saved_tokens=stats.context.saved_tokens,
+                first_token_ms=stats.first_token_ms,
+            )
+            # Save locally right away so clicking the trace badge in UI works immediately;
+            # background task runs memory extraction and ships the full trace to Langfuse.
+            trace_store.save_trace(trace_rec)
+            task = asyncio.create_task(_post_turn_bg(sess.user_id, req.message, final_text, trace_rec))
+            bg_tasks.add(task)
+            task.add_done_callback(bg_tasks.discard)
 
             yield {"event": "done", "data": json.dumps({
+                "trace_id": trace_rec.trace_id,
                 "steps": stats.steps,
                 "latency_ms": round(stats.latency_ms),
                 "first_token_ms": round(stats.first_token_ms) if stats.first_token_ms else None,
@@ -294,6 +366,7 @@ def create_app() -> FastAPI:
                 "saved_tokens": stats.context.saved_tokens,
                 "folded_tools": stats.context.folded_tool_msgs,
                 "summarized_turns": stats.context.summarized_turns,
+                "cost_cny": trace_rec.cost_cny,
             })}
 
         return EventSourceResponse(events(), ping=15)

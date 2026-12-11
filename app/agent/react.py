@@ -18,6 +18,7 @@ from app import prompts
 from app.agent.events import Event
 from app.context import ContextManager, ContextState, ContextStats
 from app.llm import LLM, ChatResult, Delta, Usage
+from app.observability import TraceContext
 from app.tools import ToolContext, ToolRegistry
 
 
@@ -63,6 +64,7 @@ class Agent:
         ctx: ToolContext,
         stats: RunStats | None = None,
         context_state: ContextState | None = None,
+        trace: TraceContext | None = None,
     ) -> AsyncIterator[Event]:
         """Run one user turn. ``history`` (user/assistant/tool messages, no system) is extended in place."""
         stats = stats or RunStats()
@@ -76,11 +78,25 @@ class Agent:
             force_final = step == self.cfg.max_steps
             sys_prompt = self.system_prompt(ctx)
             if self.context_manager is not None:
-                messages, ctx_stats = await self.context_manager.build(sys_prompt, history, context_state)
+                if trace is not None:
+                    with trace.span(f"context.build#s{step}", "context") as sp:
+                        messages, ctx_stats = await self.context_manager.build(sys_prompt, history, context_state)
+                        sp.meta.update({
+                            "raw_tokens": ctx_stats.raw_tokens,
+                            "managed_tokens": ctx_stats.managed_tokens,
+                            "saved_tokens": ctx_stats.saved_tokens,
+                            "folded_tools": ctx_stats.folded_tool_msgs,
+                            "summarized_turns": ctx_stats.summarized_turns,
+                        })
+                else:
+                    messages, ctx_stats = await self.context_manager.build(sys_prompt, history, context_state)
                 stats.context = ctx_stats
             else:
                 messages = [{"role": "system", "content": sys_prompt}, *history]
+
             result: ChatResult | None = None
+            t_llm = time.perf_counter()
+            llm_off = (t_llm - trace._t0) * 1000 if trace is not None else 0.0
             try:
                 async for item in self.llm.stream(messages, tools, **({"tool_choice": "none"} if force_final else {})):
                     if isinstance(item, Delta):
@@ -90,10 +106,30 @@ class Agent:
                     else:
                         result = item
             except Exception as e:  # noqa: BLE001
+                if trace is not None:
+                    trace.add_span(f"llm.generate#s{step}", "llm", duration_ms=(time.perf_counter() - t_llm) * 1000,
+                                   offset_ms=llm_off, status="error", error=str(e))
                 yield Event("error", {"message": f"LLM 调用失败：{e}"})
                 return
             assert result is not None
             stats.usage.add(result.usage)
+            if trace is not None:
+                if result.model and not trace.model:
+                    trace.model = result.model
+                trace.add_span(
+                    f"llm.generate#s{step}", "llm",
+                    duration_ms=(time.perf_counter() - t_llm) * 1000,
+                    offset_ms=llm_off,
+                    output_data=result.content or f"tool_calls={[c.name for c in result.tool_calls]}",
+                    meta={
+                        "model": result.model,
+                        "prompt_tokens": result.usage.prompt_tokens,
+                        "completion_tokens": result.usage.completion_tokens,
+                        "reasoning_tokens": result.usage.reasoning_tokens,
+                        "cache_hit_tokens": result.usage.cache_hit_tokens,
+                        "tool_calls": [c.name for c in result.tool_calls],
+                    },
+                )
             history.append(result.to_message())
 
             if not result.tool_calls:
@@ -105,12 +141,24 @@ class Agent:
             for c in result.tool_calls:
                 yield Event("tool_call", {"id": c.id, "name": c.name, "arguments": _safe_json(c.arguments)})
             n_outputs = len(ctx.outputs)
+            t_tools_off = (time.perf_counter() - trace._t0) * 1000 if trace is not None else 0.0
             results = await asyncio.gather(*[
                 self.registry.call(c.name, c.arguments, ctx, self.cfg.tool_timeout_s) for c in result.tool_calls
             ])
             for c, r in zip(result.tool_calls, results, strict=True):
                 content = r.to_message_content(self.cfg.tool_result_max_chars)
                 history.append({"role": "tool", "tool_call_id": c.id, "content": content})
+                if trace is not None:
+                    kind = "rag" if c.name in {"search_knowledge", "search_jobs"} else "tool"
+                    trace.add_span(
+                        f"tool.{c.name}", kind,
+                        duration_ms=r.duration_ms,
+                        offset_ms=t_tools_off,
+                        status="ok" if r.ok else "error",
+                        error=r.error,
+                        input_data=c.arguments,
+                        output_data=content[:300],
+                    )
                 yield Event("tool_result", {"id": c.id, "name": c.name, "ok": r.ok, "error": r.error,
                                             "duration_ms": round(r.duration_ms, 1), "result": r.content})
             for out in ctx.outputs[n_outputs:]:
