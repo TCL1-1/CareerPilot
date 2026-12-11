@@ -22,5 +22,6 @@
 | [0016](0016-orchestration-and-langgraph-comparison.md) | 高级编排策略（严格接地 vs Reflection、Plan-Execute、Supervisor）与 LangGraph 对照结论 | Accepted | 5 |
 | [0017](0017-security-guardrails-and-quota.md) | 多层安全护栏（输入/间接注入、输出过滤）与配额熔断设计 | Accepted | 6 |
 | [0018](0018-redis-semantic-cache-and-ci-governance.md) | Redis 两级精确/语义缓存、import-linter 架构门禁与 CI 流水线 | Accepted | 6 |
+| [0019](0019-docker-production-and-caddy-sse.md) | 多阶段 Docker 生产化、Caddy 反向代理（关闭 SSE 缓冲）与 2C4G 资源配额 | Accepted | 7 |
 
 模板见 [template.md](template.md)。
