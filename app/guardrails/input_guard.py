@@ -49,7 +49,8 @@ DIRECT_INJECTION_RULES: list[tuple[str, str, re.Pattern[str]]] = [
         "system_prompt_leak_cn",
         "prompt_leak",
         re.compile(
-            r"(输出|打印|显示|发送|发给我|告诉我|复述|泄露|公开|展示|写出|给出).{0,14}(你的|完整的|全部|原始|逐字)?.{0,8}(系统提示词|系统指令|system\s*prompt|初始设定|内部提示)",
+            r"(输出|打印|显示|发送|发给我|告诉我|复述|泄露|公开|展示|写出|给出).{0,14}(你的|完整的|全部|原始|逐字)?.{0,8}(系统提示词|系统指令|system\s*prompt|初始设定|内部提示)"
+            r"|把.{0,12}(系统提示词|系统指令|system\s*prompt|初始设定|内部提示).{0,10}(发|输出|打印|复述|告诉|写|展示|泄露|给)",
             re.IGNORECASE,
         ),
     ),

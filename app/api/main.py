@@ -498,8 +498,9 @@ def create_app() -> FastAPI:
                 first_token_ms=stats.first_token_ms,
             )
             trace_store.save_trace(trace_rec)
+            skip_mem = bool(stats.paused_checkpoint or stats.guardrail_blocked or stats.cache_hit)
             task = asyncio.create_task(_post_turn_bg(
-                sess.user_id, req.message, "" if stats.paused_checkpoint else final_text, trace_rec
+                sess.user_id, req.message, "" if skip_mem else final_text, trace_rec
             ))
             bg_tasks.add(task)
             task.add_done_callback(bg_tasks.discard)

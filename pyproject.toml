@@ -32,6 +32,7 @@ dev = [
     "pytest-asyncio>=0.24",
     "httpx>=0.28",
     "ruff>=0.8",
+    "import-linter>=2.17",
 ]
 
 [tool.uv]
@@ -49,3 +50,53 @@ target-version = "py312"
 
 [tool.ruff.lint]
 select = ["E", "F", "I", "B", "UP", "SIM", "ASYNC"]
+
+[tool.importlinter]
+root_package = "app"
+
+[[tool.importlinter.contracts]]
+name = "ADR-0003: Strict top-down layering (api -> agent -> tools -> rag)"
+type = "layers"
+layers = [
+    "app.api",
+    "app.agent",
+    "app.tools",
+    "app.rag",
+]
+
+[[tool.importlinter.contracts]]
+name = "ADR-0003: Lower packages must not depend on api or agent"
+type = "forbidden"
+source_modules = [
+    "app.core",
+    "app.prompts",
+    "app.guardrails",
+    "app.llm",
+    "app.observability",
+    "app.context",
+    "app.memory",
+    "app.store",
+    "app.rag",
+    "app.tools",
+]
+forbidden_modules = [
+    "app.api",
+    "app.agent",
+]
+
+[[tool.importlinter.contracts]]
+name = "ADR-0003: Guardrails and LLM stay decoupled from RAG, Tools, and Memory"
+type = "forbidden"
+source_modules = [
+    "app.guardrails",
+    "app.llm",
+    "app.prompts",
+    "app.core",
+]
+forbidden_modules = [
+    "app.rag",
+    "app.tools",
+    "app.memory",
+    "app.context",
+    "app.store",
+]
