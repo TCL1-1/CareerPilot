@@ -4,7 +4,21 @@ from __future__ import annotations
 from dataclasses import asdict, dataclass, field
 from typing import Any, Literal
 
-EventType = Literal["step", "token", "tool_call", "tool_result", "output", "final", "error"]
+EventType = Literal[
+    "step",
+    "token",
+    "tool_call",
+    "tool_result",
+    "output",
+    "approval_required",
+    "approval",
+    "plan",
+    "plan_step",
+    "reflection",
+    "handoff",
+    "final",
+    "error",
+]
 
 
 @dataclass
