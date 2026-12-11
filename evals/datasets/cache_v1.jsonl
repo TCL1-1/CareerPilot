@@ -1,0 +1,24 @@
+{"id": "c-seed-01", "group": "seed", "topic": "redis_persist", "query": "Redis 的 RDB 和 AOF 有什么区别？"}
+{"id": "c-seed-02", "group": "seed", "topic": "redis_everysec", "query": "AOF 的 everysec 策略最多会丢多少数据？"}
+{"id": "c-seed-03", "group": "seed", "topic": "rag_hybrid", "query": "RAG 里为什么要做混合检索？两路结果怎么合并？"}
+{"id": "c-seed-04", "group": "seed", "topic": "rag_rerank", "query": "Rerank 模型和召回阶段的 embedding 模型有什么区别？"}
+{"id": "c-seed-05", "group": "seed", "topic": "rag_hyde", "query": "什么是 HyDE？"}
+{"id": "c-seed-06", "group": "seed", "topic": "vue3_proxy", "query": "Vue3 为什么用 Proxy 替代 defineProperty？"}
+{"id": "c-seed-07", "group": "seed", "topic": "tcp_handshake", "query": "TCP 为什么要三次握手，两次不行吗？"}
+{"id": "c-seed-08", "group": "seed", "topic": "offer_compare", "query": "比较 Offer 的时候除了年包还要看什么？"}
+{"id": "c-exact-01", "group": "exact", "topic": "redis_persist", "query": "Redis 的 RDB 和 AOF 有什么区别"}
+{"id": "c-exact-02", "group": "exact", "topic": "redis_everysec", "query": "aof 的 everysec 策略最多会丢多少数据？"}
+{"id": "c-exact-03", "group": "exact", "topic": "rag_hybrid", "query": "RAG 里为什么要做混合检索？两路结果怎么合并"}
+{"id": "c-exact-04", "group": "exact", "topic": "rag_hyde", "query": "什么是 hyde"}
+{"id": "c-exact-05", "group": "exact", "topic": "vue3_proxy", "query": "vue3 为什么用 proxy 替代 defineproperty？"}
+{"id": "c-exact-06", "group": "exact", "topic": "offer_compare", "query": "比较 Offer 的时候除了年包还要看什么"}
+{"id": "c-sem-01", "group": "semantic", "topic": "redis_persist", "query": "Redis 里的 RDB 和 AOF 持久化方式有什么不同？"}
+{"id": "c-sem-02", "group": "semantic", "topic": "redis_everysec", "query": "Redis AOF 开启 everysec 最多可能丢失多久的数据？"}
+{"id": "c-sem-03", "group": "semantic", "topic": "rag_hybrid", "query": "RAG 为什么需要混合检索，BM25 和向量两路结果怎么融合？"}
+{"id": "c-sem-04", "group": "semantic", "topic": "rag_rerank", "query": "召回用的 Embedding 模型和精排 Rerank 模型有何区别？"}
+{"id": "c-sem-05", "group": "semantic", "topic": "vue3_proxy", "query": "Vue3 为啥放弃 Object.defineProperty 改用 Proxy 做响应式？"}
+{"id": "c-sem-06", "group": "semantic", "topic": "tcp_handshake", "query": "为什么 TCP 建立连接需要三次握手而不是两次？"}
+{"id": "c-neg-01", "group": "negative", "topic": "tcp_timewait", "query": "TIME_WAIT 为什么要等 2MSL？"}
+{"id": "c-neg-02", "group": "negative", "topic": "redis_avalanche", "query": "Redis 缓存雪崩和缓存穿透怎么防止？"}
+{"id": "c-neg-03", "group": "negative", "topic": "resume_star", "query": "简历里的项目经历没有量化数字怎么办？"}
+{"id": "c-neg-04", "group": "negative", "topic": "http_https", "query": "HTTPS 的 TLS 握手过程是怎样的？"}
