@@ -1,7 +1,7 @@
-# CareerPilot 跨对话交接文档（截至 Stage 4 完成）
+# CareerPilot 跨对话交接文档（Stage 0 – Stage 8 全阶段竣工）
 
-> 用途：新对话直接读取本文件（及 `docs/dev-plan.md`、`docs/requirements.md`、`docs/adr/`、`docs/eval-reports/`）即可无缝衔接 **阶段 5 → 阶段 8**，无需重复铺垫背景。
-> 更新日期：2026-12-11 ｜ 当前 HEAD：`7d8fecf` ｜ 最新里程碑 Tag：`stage-4`
+> 用途：项目已按 `docs/dev-plan.md` 完成全部 **阶段 0 → 阶段 8**（最新里程碑 Tag：`stage-8`）。完整能力与全阶段实测总表见根目录 `README.md`，面试与简历材料见 `docs/interview-prep.md`，后续购入云服务器时直接按 `docs/deployment.md` 5 分钟上线即可。
+> 更新日期：2026-12-11 ｜ 里程碑 Tag：`stage-0` → `stage-8`（共 19 篇 ADR、8 份评测/验收报告、47 条单元测试、`import-linter` 3/3 架构契约全绿）
 
 ---
 
