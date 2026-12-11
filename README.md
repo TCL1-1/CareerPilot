@@ -7,7 +7,7 @@
 命名寓意：像副驾驶（Copilot）一样，在求职的每个航段给出导航，但方向盘始终在你手里——Agent 不替你编造经历、不擅自执行高风险操作。
 
 > [!NOTE]
-> 项目已完成 **阶段 3：记忆与上下文管理（Token 预算 + 工具折叠 + 滑窗增量摘要 + Redis 会话 + PG 长期记忆冲突消解）**（对比数据见 [stage-3.md](docs/eval-reports/stage-3.md)）。开发流程遵循 [docs/dev-plan.md](docs/dev-plan.md)，采用**评测驱动开发**。
+> 项目已完成 **阶段 4：全链路可观测性与评测体系升级（PostgreSQL 瀑布面板 + Langfuse v4 OTLP + 忠实度 Faithfulness + 成本监控）**（对比数据见 [stage-4.md](docs/eval-reports/stage-4.md)）。开发流程遵循 [docs/dev-plan.md](docs/dev-plan.md)，采用**评测驱动开发**。
 
 ## 核心能力（规划）
 
@@ -78,8 +78,8 @@ uv run python -m evals.run_eval --split smoke --with-rag --label smoke
 | 1 | MVP 核心循环（网关 / 工具 / ReAct / SSE / Vue UI / 评测器） | ✅ | `stage-1` |
 | 2 | RAG（pgvector + 混合检索 + Rerank + 简历上传 + 多条件岗位匹配） | ✅ | `stage-2` |
 | 3 | 记忆与上下文（工具折叠 / 滑窗摘要 / Redis 会话 / PG 长期记忆） | ✅ | `stage-3` |
-| 4 | 评测与可观测性 | ⏳ | |
-| 5 | 高级能力 | | |
+| 4 | 评测与可观测性（PG 瀑布面板 / Langfuse v4 OTLP / Faithfulness / 成本） | ✅ | `stage-4` |
+| 5 | 高级能力（Plan-Execute / Reflection / HITL / MCP / LangGraph 对照） | ⏳ | |
 | 6 | 工程化与安全 | | |
 | 7 | 部署上线 | | |
 

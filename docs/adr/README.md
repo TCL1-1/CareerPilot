@@ -16,5 +16,7 @@
 | [0010](0010-resume-upload-and-job-search.md) | 合规岗位数据方案与多条件前置过滤混合检索 | Accepted | 2 |
 | [0011](0011-context-management.md) | 上下文管理策略（原子轮分组、工具结果折叠与滑窗增量摘要） | Accepted | 3 |
 | [0012](0012-memory-architecture.md) | 短期（Redis）与长期（PostgreSQL + pgvector）分层记忆架构 | Accepted | 3 |
+| [0013](0013-observability-dual-sink.md) | 双出口可观测性架构（本地 PostgreSQL 瀑布 + Langfuse v4 OTLP/HTTP） | Accepted | 4 |
+| [0014](0014-eval-faithfulness-and-regression-gate.md) | 评测体系升级（忠实度 Faithfulness、成本计量与回归对比 CLI） | Accepted | 4 |
 
 模板见 [template.md](template.md)。
